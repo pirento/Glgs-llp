@@ -1,6 +1,6 @@
 // Loads Clerk (login + 2FA) for both the home page and the app.
 export const APPEARANCE = {
-  variables: { colorPrimary: '#C2462B', colorText: '#12394A', colorBackground: '#ffffff', fontFamily: 'Inter, system-ui, sans-serif', borderRadius: '10px' },
+  variables: { colorPrimary: '#C2462B', colorText: '#12394A', colorBackground: '#ffffff', fontFamily: 'Inter, system-ui, sans-serif', borderRadius: '8px' },
   elements: { cardBox: { boxShadow: 'none', border: 'none', width: '100%' }, card: { boxShadow: 'none', border: 'none', padding: '8px' }, footer: { background: 'none' } },
 };
 

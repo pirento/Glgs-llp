@@ -13,7 +13,9 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const publicRoutes = express.Router();
 publicRoutes.get('/api/config', h(async (req, res) => {
   const s = await getSettings();
-  res.json({ publishableKey: process.env.CLERK_PUBLISHABLE_KEY || '', clerkHost: CLERK_HOST, shop: s.shop.name });
+  // shop contact for the login page: the same details every bill prints, so nothing private
+  res.json({ publishableKey: process.env.CLERK_PUBLISHABLE_KEY || '', clerkHost: CLERK_HOST, shop: s.shop.name,
+    contact: { address: s.shop.address, phone: s.shop.phone, email: s.shop.email } });
 }));
 
 // Every /api request below this point needs a valid Clerk login with 2FA. CA may only read.

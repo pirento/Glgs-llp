@@ -57,7 +57,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-vi
 .login-card h2 { font-size: 18px; }
 .login-card #state .btn { margin-top: 6px; } .login-card #signin { display: flex; justify-content: center; }
 .login-card small { color: var(--muted); display: block; margin-top: 14px; font-size: 12.5px; }
-.home footer { font-size: 13px; color: var(--muted); }
+.home footer { font-size: 13px; line-height: 1.6; color: var(--muted); text-align: center; max-width: 440px; }
+.home footer b { color: var(--ink); } .home footer a { color: inherit; text-underline-offset: 3px; }
 .brand { font: 700 20px var(--head); display: flex; align-items: center; gap: 10px; text-decoration: none; }
 .lockup { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
 .lockup img { width: 46px; height: 46px; }

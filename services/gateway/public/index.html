@@ -28,12 +28,18 @@
       <small>Owner, staff aur CA sabka login yahin se: email par code, phir authenticator app (2FA).</small>
     </div>
   </section>
-  <footer>GLGS JEWELLERS LLP · glgs.jewellers.llp@gmail.com</footer>
+  <footer id="contact"><b>GLGS JEWELLERS LLP</b><br>glgs.jewellers.llp@gmail.com</footer>
 </main>
 <script type="module">
 import { loadClerk, token } from '/clerk.js';
 const box = document.getElementById('signin'), state = document.getElementById('state');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Shop address, phone and email under the login box (from Settings → Dukaan).
+fetch('/api/config').then(r => r.json()).then(({ shop, contact: c }) => {
+  if (!c) return;
+  document.getElementById('contact').innerHTML = `<b>${esc(shop)}</b>${c.address ? `<br>${esc(c.address)}` : ''}<br>`
+    + [c.phone && `<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>`, c.email && `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`].filter(Boolean).join(' · ');
+}).catch(() => {});
 function show(html) { box.hidden = true; state.hidden = false; state.innerHTML = html; }
 
 async function check(Clerk, fresh) {

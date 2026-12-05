@@ -88,6 +88,7 @@ export function oldLine(l) {
     purity_bp: purityBp, cut_type: cutType, cut, fine_mg: fine, rate, value };
 }
 
+// Bill total is rounded to the nearest rupee (difference shown as round off).
 const roundRupee = p => Math.round(p / 100) * 100;
 
 // Whole bill. interState decides IGST vs CGST+SGST. gstBp default 300 (3%).
@@ -157,6 +158,29 @@ export function aging(entries, today) {
     b[days <= 30 ? '0-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+'] += d.left;
   }
   return { buckets: b, oldestDays: oldest, overdue };
+}
+
+// What the shop should do next about one party's udhaar. Pure function, so it is easy to test.
+//   promise   = the party's latest "vaada" ({ date: when it was given, promise_date, promise_amount }) or null
+//   paidSince = how much the party paid after the vaada was written down (paise)
+// Returns one of:
+//   'promise_broken' vaada ka din nikal gaya, paisa nahi aaya  -> call / WhatsApp now
+//   'promise_today'  aaj vaade ka din hai                     -> check today
+//   'wait'           vaada aage ka hai                         -> don't disturb until then
+//   'remind'         overdue and no reminder in the last `everyDays` days
+//   'ok'             nothing to do today
+export function udhaarNext({ balance, overdue, lastReminder, promise, paidSince = 0, today, everyDays = 7 }) {
+  if (!(balance > 0)) return 'ok';
+  const kept = promise && paidSince >= Math.max(1, Number(promise.promise_amount) || 0);
+  if (promise && !kept) {
+    if (promise.promise_date < today) return 'promise_broken';
+    if (promise.promise_date === today) return 'promise_today';
+    return 'wait';
+  }
+  if (!overdue) return 'ok';
+  if (!lastReminder) return 'remind';
+  const days = Math.floor((new Date(today + 'T00:00:00Z') - new Date(lastReminder + 'T00:00:00Z')) / 864e5);
+  return days >= everyDays ? 'remind' : 'ok';
 }
 
 // Girvi interest. rateBp = % per month in basis points (2% = 200).

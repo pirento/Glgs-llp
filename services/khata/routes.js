@@ -1,11 +1,12 @@
+// Khata service: parties, payments (jama / diya), udhaar list and follow-up diary,
+// purani girvi (interest, jama, chhudana, neelam), bulk import, and the karigar (goldsmith) khata.
 import express from 'express';
 import { q, one, pool, tx, audit, getSettings } from '../../shared/db.js';
 import { aging, girviInterest, toPaise, toMg, toBp, karigarBalance } from '../../shared/calc.js';
-import { h, bad, owner, todayIST, MODES_IN, MOBILE } from '../../shared/http.js';
+import { h, bad, owner, todayIST, addDays, MODES_IN, MOBILE } from '../../shared/http.js';
 import { upsertParty, openBills, cashToday, udhaarList } from '../../shared/khata.js';
 import { importRows, importTemplate } from './importer.js';
 
-// Khata service: parties, payments, udhaar, purani girvi, bulk import.
 const r = express.Router();
 
 r.get('/api/parties', h(async (req, res) => {
@@ -57,8 +58,52 @@ r.post('/api/payments', h(async (req, res) => {
   res.json(out);
 }));
 
-// ---------- udhaar & girvi ----------
+// ---------- udhaar ----------
+// Full list: balance, how old, last reminder, latest vaada and `next` (what to do today).
 r.get('/api/udhaar', h(async (req, res) => res.json(await udhaarList())));
+
+// Small counts for the menu badge and the udhaar page header.
+r.get('/api/udhaar/summary', h(async (req, res) => {
+  const list = (await udhaarList()).filter(u => u.balance > 0);
+  const count = k => list.filter(u => u.next === k).length;
+  res.json({
+    parties: list.length, total: list.reduce((s, u) => s + u.balance, 0), overdue: list.filter(u => u.overdue).length,
+    remind: count('remind'), promiseToday: count('promise_today'), promiseBroken: count('promise_broken'),
+    todo: count('remind') + count('promise_today') + count('promise_broken'),
+  });
+}));
+
+// Follow-up diary of one party, newest first.
+r.get('/api/udhaar/:partyId/followups', h(async (req, res) => {
+  res.json(await q(`SELECT f.*, u.name staff FROM udhaar_followups f JOIN users u ON u.id=f.user_id
+    WHERE f.party_id=? ORDER BY f.id DESC LIMIT 200`, [req.params.partyId]));
+}));
+
+// Write one diary line:
+//   reminder: a WhatsApp reminder was sent (the app logs it when the WhatsApp button is pressed)
+//   promise:  the party promised to pay `promise_amount` by `promise_date`
+//   note:     anything else ("phone band tha", "beta dega")
+r.post('/api/udhaar/:partyId/followup', h(async (req, res) => {
+  const kind = req.body.kind, note = String(req.body.note || '').trim().slice(0, 250), today = todayIST();
+  if (!['reminder', 'promise', 'note'].includes(kind)) throw bad('Entry ka type galat hai');
+  const p = await one('SELECT id, name FROM parties WHERE id=?', [req.params.partyId]);
+  if (!p) throw bad('Party nahi mili', 404);
+  let promiseDate = null, promiseAmount = 0;
+  if (kind === 'promise') {
+    promiseDate = String(req.body.promise_date || '');
+    promiseAmount = toPaise(req.body.promise_amount || 0);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(promiseDate) || promiseDate < today) throw bad('Vaade ki tareekh aaj ya aage ki honi chahiye');
+    if (promiseDate > addDays(today, 366)) throw bad('Vaada ek saal ke andar ka hi likho');
+    if (!(promiseAmount >= 0)) throw bad('Amount sahi bharo');
+  }
+  if (kind === 'note' && !note) throw bad('Note likho');
+  const ins = await q('INSERT INTO udhaar_followups (party_id, date, kind, promise_date, promise_amount, note, user_id) VALUES (?,?,?,?,?,?,?)',
+    [p.id, today, kind, promiseDate, promiseAmount, note, req.user.id]);
+  await audit(req.user.id, 'udhaar_' + kind, 'party', p.id, { promiseDate, promiseAmount, note });
+  res.json({ id: ins.insertId });
+}));
+
+// ---------- girvi ----------
 
 // Girvi: only records brought in by import (giving new girvi needs a money-lending licence).
 async function girviCalc(g, settings, to = todayIST()) {

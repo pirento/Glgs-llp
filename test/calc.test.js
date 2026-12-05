@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg, karigarBalance } from '../shared/calc.js';
+import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg, karigarBalance, udhaarNext } from '../shared/calc.js';
 
 test('22K haar, no wastage on new gold: 1,09,747', () => {
   const b = computeBill({ lines: [{ metal: 'gold', purity: '22K', gross: '10.000', rate: 1000000, wastage: '2', making: '500', makingType: 'per_g', stone: '1500', hallmark: '50' }] });
@@ -80,4 +80,20 @@ test('karigar: 10 g 24K diya, 9.5 g fine + 0.3 g wastage wapas, labour 2000 me s
     { kind: 'issue', metal: 'gold', fine_mg: 5000, cancelled: 1 },
   ]);
   assert.deepEqual(b, { gold_mg: 200, silver_mg: 0, money: 50000 });
+});
+
+test('udhaar: kab yaad dilana hai, vaada toota ya nibha', () => {
+  const base = { balance: 500000, overdue: true, today: '2026-12-05', everyDays: 7 };
+  assert.equal(udhaarNext({ ...base, balance: 0 }), 'ok'); // kuch baaki nahi
+  assert.equal(udhaarNext({ ...base, overdue: false }), 'ok'); // abhi due nahi
+  assert.equal(udhaarNext({ ...base, lastReminder: null }), 'remind'); // kabhi yaad nahi dilaya
+  assert.equal(udhaarNext({ ...base, lastReminder: '2026-12-01' }), 'ok'); // 4 din pehle dilaya
+  assert.equal(udhaarNext({ ...base, lastReminder: '2026-11-28' }), 'remind'); // 7 din ho gaye
+  const promise = { date: '2026-11-30', promise_date: '2026-12-04', promise_amount: 200000 };
+  assert.equal(udhaarNext({ ...base, promise, paidSince: 0 }), 'promise_broken');
+  assert.equal(udhaarNext({ ...base, promise, paidSince: 100000 }), 'promise_broken'); // aadha hi diya
+  assert.equal(udhaarNext({ ...base, promise, paidSince: 200000, lastReminder: '2026-12-03' }), 'ok'); // vaada nibhaya
+  assert.equal(udhaarNext({ ...base, promise: { ...promise, promise_date: '2026-12-05' } }), 'promise_today');
+  assert.equal(udhaarNext({ ...base, promise: { ...promise, promise_date: '2026-12-20' } }), 'wait');
+  assert.equal(udhaarNext({ ...base, promise: { ...promise, promise_amount: 0 }, paidSince: 100 }), 'remind'); // koi bhi paisa = vaada nibha
 });

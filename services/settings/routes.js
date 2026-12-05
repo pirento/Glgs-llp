@@ -1,9 +1,9 @@
+// Settings service routes (shop details, bill format, udhaar/girvi rules) and the daily rate board.
 import express from 'express';
 import { q, audit, getSettings, DEFAULT_SETTINGS } from '../../shared/db.js';
 import { toPaise, GOLD_PURITIES, SILVER_PURITIES } from '../../shared/calc.js';
 import { h, bad, owner } from '../../shared/http.js';
 
-// Settings service: shop settings and the daily rate board.
 const r = express.Router();
 r.get('/api/settings', h(async (req, res) => res.json(await getSettings())));
 r.put('/api/settings', owner, h(async (req, res) => {

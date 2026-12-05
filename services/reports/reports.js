@@ -1,8 +1,11 @@
+// Report definitions. Each report returns { title, cols, rows, total } so the same data can be shown
+// on screen and downloaded as CSV (opens in Excel). Money is formatted with M() (rupees with 2 decimals).
 import { q } from '../../shared/db.js';
 import { fmtMoney, fmtWt } from '../../shared/calc.js';
 
 // Every report = { title, sections: [{ title, columns, rows, total? }] }. Money cells are pre-formatted strings.
 const M = p => fmtMoney(Number(p || 0));
+// JSON column -> object (MySQL may return either)
 const J = d => (typeof d === 'string' ? JSON.parse(d) : d);
 
 const REPORTS = {
@@ -152,6 +155,7 @@ const REPORTS = {
   },
 };
 
+// Credit notes (sales returns) in a date range; used by the GST report.
 async function creditNotes(from, to) {
   return q(`SELECT n.*, i.number bill_no, i.customer_name, i.gstin FROM credit_notes n JOIN invoices i ON i.id=n.invoice_id WHERE n.date BETWEEN ? AND ? ORDER BY n.id`, [from, to]);
 }
@@ -162,6 +166,7 @@ export async function runReport(name, ctx) {
   return { ...r, from: ctx.from, to: ctx.to };
 }
 
+// One CSV cell: quote it when it has a comma, quote or new line.
 const cell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function toCsv(rep) {
   const out = [[rep.title, `${rep.from} se ${rep.to}`]];

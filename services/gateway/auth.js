@@ -1,3 +1,5 @@
+// Login check for every /api request: verifies the Clerk session token (signature, expiry, 2FA)
+// and maps the Clerk account to a row in our users table (by email) to get the role: owner / staff / ca.
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { q, one, audit } from '../../shared/db.js';
 

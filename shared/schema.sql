@@ -114,6 +114,16 @@ CREATE TABLE IF NOT EXISTS stock (
   user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (status)
 );
 
+-- Udhaar follow-up diary: every WhatsApp reminder sent, every promise ("vaada") a party gives, and plain notes.
+-- Money never changes here; payments still go through payments + ledger.
+CREATE TABLE IF NOT EXISTS udhaar_followups (
+  id INT AUTO_INCREMENT PRIMARY KEY, party_id INT NOT NULL, date DATE NOT NULL,
+  kind ENUM('reminder','promise','note') NOT NULL,
+  promise_date DATE NULL, promise_amount BIGINT NOT NULL DEFAULT 0,
+  note VARCHAR(255) DEFAULT '', user_id INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (party_id)
+);
+
 -- Karigar (goldsmith) khata: metal given and taken back by fine weight, labour owed in paise.
 CREATE TABLE IF NOT EXISTS karigars (
   id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120) NOT NULL, mobile VARCHAR(10) DEFAULT '', note VARCHAR(255) DEFAULT '',

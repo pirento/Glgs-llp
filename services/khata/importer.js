@@ -1,3 +1,6 @@
+// Bulk import of old paper records (purana udhaar, purani girvi) from a CSV made in Excel.
+// Two steps: first a dry run that shows every row with its problem, then "commit" saves all rows in one go.
+// Each import is a batch, so the owner can undo the whole batch on the same day.
 import { q, one, tx, audit, getSettings } from '../../shared/db.js';
 import { toPaise, toMg, toBp } from '../../shared/calc.js';
 
@@ -13,6 +16,7 @@ const EXAMPLES = {
   girvi: ['G-1023', 'Sita Devi', '9876501234', 'Basti', '10-01-2025', 'Sone ki chain', 'Gold 22K', '12.500', '12.100', '40000', '2', '8000', 'Chalu', 'Rack 3, packet 17'],
 };
 
+// One CSV cell: quote it when it has a comma, quote or new line.
 const cell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function importTemplate(kind) {
   if (!TEMPLATES[kind]) throw Object.assign(new Error('Template nahi mila'), { status: 404 });
@@ -35,6 +39,7 @@ export function parseCsv(text) {
   return rows.filter(r => r.some(c => c.trim() !== ''));
 }
 
+// Accepts 25-03-2024, 25/03/2024 or 2024-03-25; returns YYYY-MM-DD or null.
 function date(s) {
   const m = String(s).trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
   if (!m) return null;
@@ -42,8 +47,10 @@ function date(s) {
   const d = new Date(iso + 'T00:00:00Z');
   return !isNaN(d) && d.toISOString().slice(0, 10) === iso ? iso : null;
 }
+// Run a converter (toPaise, toMg ...) and return null instead of throwing.
 const num = (s, fn) => { try { const v = fn(s); return Number.isFinite(v) ? v : null; } catch { return null; } };
 
+// Check one udhaar row; returns { row, errors }.
 function checkUdhaar(c, today) {
   const [name, mobile, address, amount, kisko, dt, billNo, note] = c.map(s => String(s ?? '').trim());
   const e = [];
@@ -56,6 +63,7 @@ function checkUdhaar(c, today) {
   return { e, v: { name, mobile, address, amount: amt, shopGets: k === 'dukaan ko', date: d, billNo, note } };
 }
 
+// Check one girvi row; returns { row, errors }.
 function checkGirvi(c, today) {
   const [oldNo, name, mobile, address, dt, item, metal, gross, net, principal, rate, paid, status, note] = c.map(s => String(s ?? '').trim());
   const e = [];

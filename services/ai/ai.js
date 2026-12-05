@@ -1,7 +1,10 @@
+// AI munim: turns a line typed in Hindi/Hinglish ("Ramesh ne 5000 UPI diye") into a DRAFT entry.
+// Claude only fills a fixed JSON form (see the schema below); it never writes to the database.
+// A person checks the draft on screen and saves it with the normal buttons.
+// Switched off when ANTHROPIC_API_KEY is empty.
 import Anthropic from '@anthropic-ai/sdk';
 import { fmtMoney } from '../../shared/calc.js';
 
-// AI munim: Claude only turns Hinglish text into a structured draft.
 // Totals, balances and saving are always done by app code, never by the model.
 const MODEL = 'claude-haiku-5-5';
 const n = t => ({ type: [t, 'null'] });

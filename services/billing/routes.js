@@ -1,3 +1,7 @@
+// Billing service: bills (invoice), quotations, purana gold kharid vouchers, sales return (credit note)
+// and the stock register (HUID pieces, approval, labels).
+// Every money value is integer paise and every weight integer milligram; the maths lives in shared/calc.js.
+// Anything that writes more than one table runs inside tx(), so a half-saved bill can never happen.
 import express from 'express';
 import QRCode from 'qrcode';
 import { q, one, tx, audit, nextNumber, getSettings, rateMap } from '../../shared/db.js';
@@ -5,7 +9,6 @@ import { computeBill, oldLine, toPaise, toMg, fyLabel, upiLink, inWords, GOLD_PU
 import { h, bad, owner, todayIST, addDays, MOBILE, MODES_IN } from '../../shared/http.js';
 import { upsertParty, cashToday } from '../../shared/khata.js';
 
-// Billing service: invoice, quotation, cancel, quotation -> invoice, old gold purchase voucher.
 const r = express.Router();
 
 // Fill rates from the rate board. Only the owner may type a different rate.
@@ -28,6 +31,7 @@ function prepareInput(body, rates, settings, user) {
   return { lines, oldLines, interState, gstBp: Number(settings.gst.rate_bp) || 300, payments: body.payments || [] };
 }
 
+// Live total while the bill is being typed. Saves nothing.
 r.post('/api/bills/preview', h(async (req, res) => {
   const settings = await getSettings();
   const input = prepareInput(req.body, await rateMap(), settings, req.user);
@@ -35,6 +39,8 @@ r.post('/api/bills/preview', h(async (req, res) => {
   res.json(computeBill(input));
 }));
 
+// Save a bill or quotation: check the rules (PAN, cash limit, staff discount), take the next number,
+// write invoice + payments + party khata + stock in ONE transaction.
 async function createBill(body, user, extra = {}) {
   const settings = await getSettings(), rates = await rateMap();
   const kind = body.kind === 'quotation' ? 'quotation' : 'invoice';
@@ -96,8 +102,10 @@ async function createBill(body, user, extra = {}) {
   });
 }
 
+// Save a new bill / quotation.
 r.post('/api/bills', h(async (req, res) => res.json(await createBill(req.body, req.user))));
 
+// Bill list with search (number, name, mobile) and date range. Newest first.
 r.get('/api/bills', h(async (req, res) => {
   const { kind = 'invoice', from = '2000-01-01', to = '2999-12-31' } = req.query, s = `%${req.query.q || ''}%`;
   res.json(await q(`SELECT i.id, i.kind, i.number, i.date, i.customer_name, i.mobile, i.total, i.payable, i.udhaar, i.status, u.name staff
@@ -105,6 +113,7 @@ r.get('/api/bills', h(async (req, res) => {
     ORDER BY i.id DESC LIMIT 300`, [kind, from, to, s, s, s]));
 }));
 
+// One bill with its payments, what is still open, and the UPI QR for the open amount.
 r.get('/api/bills/:id', h(async (req, res) => {
   const b = await one('SELECT i.*, u.name staff FROM invoices i JOIN users u ON u.id=i.user_id WHERE i.id=?', [req.params.id]);
   if (!b) throw bad('Bill nahi mila', 404);
@@ -121,6 +130,7 @@ r.get('/api/bills/:id', h(async (req, res) => {
   res.json({ bill: b, payments, open, qr, words: inWords(Number(b.total)), settings, creditNote });
 }));
 
+// Owner: cancel a bill made by mistake on the same day (money and stock are reversed).
 r.post('/api/bills/:id/cancel', owner, h(async (req, res) => {
   const reason = String(req.body.reason || '').trim();
   if (!reason) throw bad('Cancel karne ka kaaran likho');
@@ -177,6 +187,7 @@ r.post('/api/bills/:id/return', owner, h(async (req, res) => {
   res.json(out);
 }));
 
+// Quotation -> real bill at today's rate.
 r.post('/api/bills/:id/convert', h(async (req, res) => {
   const qt = await one(`SELECT * FROM invoices WHERE id=? AND kind='quotation'`, [req.params.id]);
   if (!qt || qt.status !== 'active') throw bad('Quotation nahi mili ya pehle hi badal chuki hai');
@@ -222,6 +233,7 @@ r.post('/api/purchases', h(async (req, res) => {
   });
   res.json(out);
 }));
+// Owner: cancel a kharid voucher (the payment is cancelled too).
 r.post('/api/purchases/:id/cancel', owner, h(async (req, res) => {
   const reason = String(req.body.reason || '').trim();
   if (!reason) throw bad('Cancel karne ka kaaran likho');
@@ -239,10 +251,12 @@ r.post('/api/purchases/:id/cancel', owner, h(async (req, res) => {
   });
   res.json({ ok: true });
 }));
+// Kharid voucher list, newest first.
 r.get('/api/purchases', h(async (req, res) => {
   const { from = '2000-01-01', to = '2999-12-31' } = req.query;
   res.json(await q('SELECT id, number, date, name, mobile, total, status FROM purchases WHERE date BETWEEN ? AND ? ORDER BY id DESC LIMIT 300', [from, to]));
 }));
+// One kharid voucher.
 r.get('/api/purchases/:id', h(async (req, res) => {
   const p = await one('SELECT * FROM purchases WHERE id=?', [req.params.id]);
   if (!p) throw bad('Voucher nahi mila', 404);
@@ -259,12 +273,14 @@ r.get('/api/stock', h(async (req, res) => {
   const approval = await one(`SELECT COUNT(*) n, COALESCE(SUM(net_mg),0) net_mg FROM stock WHERE status='approval'`);
   res.json({ rows, summary, approval });
 }));
+// Look up a piece by HUID while typing a bill (fills metal, purity, weight).
 r.get('/api/stock/huid/:huid', h(async (req, res) => {
   const it = await one(`SELECT * FROM stock WHERE huid=?`, [String(req.params.huid).toUpperCase()]);
   if (!it) throw bad('Is HUID ka saamaan stock mein nahi hai', 404);
   if (!['in', 'approval'].includes(it.status)) throw bad(`Ye HUID ${it.status === 'sold' ? 'bik chuka hai' : 'stock se bahar hai'}`, 409);
   res.json(it);
 }));
+// Add a piece to stock.
 r.post('/api/stock', h(async (req, res) => {
   const b = req.body, huid = String(b.huid || '').trim().toUpperCase() || null;
   if (!['gold', 'silver'].includes(b.metal)) throw bad('Metal galat hai');
@@ -279,6 +295,7 @@ r.post('/api/stock', h(async (req, res) => {
   await audit(req.user.id, 'stock_add', 'stock', ins.insertId, { huid, item, gross });
   res.json({ id: ins.insertId });
 }));
+// Owner: piece left the shop without a bill (melted, given to karigar, lost) - reason required.
 r.post('/api/stock/:id/out', owner, h(async (req, res) => {
   const note = String(req.body.note || '').trim();
   if (!note) throw bad('Kyun nikala, likho (galaya, karigar ko diya…)');
@@ -297,6 +314,7 @@ r.post('/api/stock/:id/approval', h(async (req, res) => {
   await audit(req.user.id, 'stock_approval', 'stock', req.params.id, { name, mobile });
   res.json({ ok: true });
 }));
+// Approval piece came back to the shop.
 r.post('/api/stock/:id/back', h(async (req, res) => {
   const u = await q(`UPDATE stock SET status='in', approval_name='', approval_mobile='', approval_date=NULL WHERE id=? AND status='approval'`, [req.params.id]);
   if (!u.affectedRows) throw bad('Ye saamaan approval par nahi hai');

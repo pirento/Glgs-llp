@@ -68,7 +68,7 @@ Purana database (username/password wala) apne aap email column ke saath upgrade 
 2. hPanel → Node.js app (Business ya Cloud plan): ye folder upload karo (ya Git se), entry file `services/gateway/index.js` (`MODE=all`).
 3. Environment variables: `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, `CLERK_PUBLISHABLE_KEY`, `ADMIN_EMAIL`, (optional `CLERK_SECRET_KEY`, `APP_URL`), aur AI ke liye `ANTHROPIC_API_KEY` (khaali chhodo to AI band rahega).
 4. `npm install` chalao, app start karo. SSL (HTTPS) hPanel se on karo.
-5. Backup: hPanel ka automatic backup + roz ka database export (Google Drive par bhi rakho).
+5. Backup: app khud roz ek backup file banati hai (`backups/` folder, aakhri 30). Owner → **Backup** page se hafte mein ek baar Download karke Google Drive par rakho. hPanel ka backup bhi chalu rakho.
 
 Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared hosting par ek hi Node app chalta hai).
 
@@ -93,11 +93,19 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 - **Karigar khata**: karigar ko metal diya / gehna wapas aaya (fine weight, wastage chhoot) / majdoori di. Baaki fine gram aur majdoori apne aap; statement print. Galat entry owner hata sakta hai.
 - **Approval**: stock ka gehna customer ko ghar dikhane do (naam + mobile). "Wapas aaya" se stock mein; pasand aaye to bill mein HUID daalo, apne aap "bik gaya". WhatsApp yaad dilao.
 - **Stock label**: 50 x 25 mm tag par QR (HUID), weight, purity. Scanner se scan karo to HUID bill mein seedha aata hai.
+- **Menu**: kaam ke hisaab se 6 hisson mein (Naya banao, Aaj, Paisa / khata, Maal, Record, Owner), har button ke saath icon. "Naya bill" peela, khula page naarangi. Udhaar par number = aaj kitni party ko yaad dilana hai.
+- **Udhaar**: upar kul baaki, overdue, aaj ka kaam, aage ke vaade. Filter: Aaj ka kaam / Sab / Overdue / Vaada wale, naam-mobile se dhoondo.
+  - WhatsApp dabate hi message bhara hua khulta hai aur app "reminder bheja" apne aap likh leti hai (kab, kitni baar).
+  - Overdue party ko har 7 din (Settings → Udhaar) par dobara yaad dilane ko kehti hai.
+  - **Vaada**: party kahe "15 tareekh ko 5000 dunga" to Vaada likho. Us din tak wo "Aaj ka kaam" mein nahi aati; din par paisa na aaye to "Vaada toota" dikhta hai aur WhatsApp mein vaade wala message jaata hai.
+  - Party page par **Udhaar diary**: har reminder, vaada aur note (kisne likha) ek jagah.
+- **Backup**: roz apne aap ek file; Owner → Backup page par "Abhi backup banao" aur Download. Data wapas laana sirf server par: `npm run restore -- backups/FILE` (pehle abhi ka backup banata hai, "RESTORE" likhne par hi chalta hai). Command se backup: `npm run backup`.
 - **Phone par app**: Chrome mein site kholo → menu → "Add to Home screen / Install app". iPhone: Safari → Share → Add to Home Screen.
 
 ## Abhi kya nahi hai (plan ka phase 2/3 ya baad mein)
 
 - Report / reminder email apne aap bhejna (SMTP) abhi nahi hai.
+- WhatsApp reminder apne aap (bina Send dabaye) bhejna: iske liye WhatsApp Business API (Meta, har message ka paisa) chahiye. Abhi WhatsApp khulta hai, Send aap dabate ho.
 - Payment gateway (Razorpay jaisa account chahiye), auto email (SMTP chahiye), bina internet ke bill banana (data hamesha server par rehta hai).
 - E-invoice IRN: GSP account aur turnover limit ke baad chahiye.
 - Aadha bill wapsi: abhi poora bill wapas hota hai; jo gehna customer rakhe uska naya bill banao.

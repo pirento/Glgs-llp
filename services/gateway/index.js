@@ -1,3 +1,8 @@
+// Gateway: the only process the outside world talks to.
+//  1. serves the web pages (public/),
+//  2. checks the login on every /api call,
+//  3. sends each /api call to the service that owns it (table SERVICES below),
+//  4. makes the daily backup.
 import '../../shared/env.js';
 import express from 'express';
 import http from 'node:http';
@@ -5,6 +10,7 @@ import { migrate } from '../../shared/db.js';
 import { errorHandler, notFound } from '../../shared/http.js';
 import { USER_HEADER, SECRET_HEADER, encodeUser } from '../../shared/service.js';
 import { publicRoutes, requireLogin, accountRoutes } from './routes.js';
+import { startBackupSchedule } from '../../shared/backup.js';
 
 // Which service owns which API path. Same table is used in both run modes.
 export const SERVICES = {
@@ -14,6 +20,7 @@ export const SERVICES = {
   reports: { port: 3004, paths: ['/api/dashboard', '/api/reports', '/api/audit'] },
   ai: { port: 3005, paths: ['/api/ai'] },
 };
+// (/api/me, /api/users and /api/backup are the gateway's own routes, see routes.js)
 
 // MODE=all (default): every service runs inside this one process — fits Hostinger's single Node app.
 // MODE=gateway: services run as separate processes; this gateway forwards to <NAME>_URL (e.g. BILLING_URL).
@@ -65,5 +72,6 @@ app.use('/api', notFound);
 app.use(errorHandler);
 
 await migrate();
+startBackupSchedule(); // one backup file per day, see shared/backup.js
 const port = Number(process.env.PORT || 3000);
 app.listen(port, () => console.log(`GLGS LLP gateway (${MODE}): http://localhost:${port}`));

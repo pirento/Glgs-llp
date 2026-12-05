@@ -1,10 +1,23 @@
+// GLGS billing app (the screen after login). Plain JavaScript, no framework.
+//
+// How it works:
+//  - The address after # decides the page (#/udhaar, #/bill/12 ...). `routes` maps it to a function.
+//  - Each page function fetches data with api(), then writes HTML into <main>.
+//  - Helpers at the top: esc() makes text safe for HTML, M() shows paise as rupees, W() shows mg as grams,
+//    table() draws a table, top() draws the page title with buttons.
+//  - The same calculation engine as the server (shared/calc.js) runs here, so the bill total on screen
+//    is exactly the total the server will save.
 import { fmtMoney, fmtWt, inWords, GOLD_PURITIES, SILVER_PURITIES } from '/calc.js';
 import { loadClerk, token } from '/clerk.js';
 
 const main = document.getElementById('main');
+// Make any text safe to put inside HTML (a customer called <b> stays plain text).
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Paise -> '1,23,456.00' (Indian grouping).
 const M = p => fmtMoney(Number(p || 0));
+// Milligram -> grams with 3 decimals.
 const W = mg => fmtWt(Number(mg || 0));
+// Today's date in India (YYYY-MM-DD), whatever the computer's time zone.
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 const MODES = ['cash', 'upi', 'card', 'bank', 'cheque'];
 const MODE_NAME = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank/NEFT', cheque: 'Cheque' };
@@ -13,8 +26,9 @@ let ME = null, S = null; // logged-in user, shop settings (for WhatsApp messages
 const fill = (t, v) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
 const waLink = (mobile, text) => `https://wa.me/${/^\d{10}$/.test(mobile || '') ? '91' + mobile : ''}?text=${encodeURIComponent(text)}`;
 const waBtn = (mobile, text, label = 'WhatsApp') => mobile ? `<a class="btn wa small" target="_blank" rel="noopener" href="${esc(waLink(mobile, text))}">${label}</a>` : '';
-const udhaarMsg = (name, paise) => fill(S.udhaar.reminder, { name, amount: M(paise), shop: S.shop.name, upi: S.upi.id || '' });
 
+// Call our server with the login token. Turns every failure into an Error with a Hinglish message.
+// 401 / missing 2FA -> back to the login page.
 async function api(url, opts = {}) {
   const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await token() }, body: opts.body && JSON.stringify(opts.body) })
     .catch(() => { throw new Error('Internet nahi chal raha. Net aane par dobara try karo (kuch save nahi hua).'); });
@@ -28,7 +42,7 @@ async function api(url, opts = {}) {
 // CSV / template downloads go through fetch too, so the login token is a header, never a cookie.
 async function download(url) {
   const r = await api(url, { raw: true });
-  const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'report.csv';
+  const name = (r.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)"?/)?.[1] || 'report.csv';
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: name });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -36,15 +50,22 @@ document.addEventListener('click', e => {
   const a = e.target.closest('[data-dl]'); if (!a) return;
   e.preventDefault(); download(a.dataset.dl).catch(x => alert(x.message));
 });
+// Short forms for saving.
 const post = (url, body) => api(url, { method: 'POST', body });
 const put = (url, body) => api(url, { method: 'PUT', body });
+// Who may do what: owner everything, staff no owner pages, CA read-only.
 const isOwner = () => ME.role === 'owner';
 const canWrite = () => ME.role !== 'ca';
+// Page title row with buttons on the right.
 const top = (title, actions = '') => `<div class="top"><h1>${esc(title)}</h1><div class="toolbar">${actions}</div></div>`;
+// Draw a table. cols = header names, rows = ready <tr> strings, opts.num = right-aligned (number) columns.
 const table = (cols, rows, opts = {}) => `<div class="scroll"><table><thead><tr>${cols.map((c, i) => `<th class="${opts.num?.includes(i) ? 'n' : ''}">${esc(c)}</th>`).join('')}</tr></thead>
   <tbody>${rows.length ? rows.join('') : `<tr><td colspan="${cols.length}" style="color:var(--muted)">${esc(opts.empty || 'Abhi kuch nahi hai')}</td></tr>`}</tbody></table></div>`;
+// <option> for a select, marked selected when it matches.
 const opt = (v, label, sel) => `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(label)}</option>`;
+// All fields of a form as { name: value }.
 const form = el => Object.fromEntries(new FormData(el));
+// Show a success (green) or error (red) message in a small element.
 function flash(el, msg, ok) { el.textContent = msg; el.className = ok ? 'msg-ok' : 'err'; }
 
 // ---------------- router ----------------
@@ -52,14 +73,23 @@ const routes = [
   [/^\/$/, dashboard], [/^\/rates$/, rates], [/^\/new\/(invoice|quotation)$/, billForm], [/^\/new\/purchase$/, purchaseForm],
   [/^\/bills\/(invoice|quotation)$/, billList], [/^\/bill\/(\d+)$/, billView], [/^\/purchases$/, purchaseList], [/^\/purchase\/(\d+)$/, purchaseView],
   [/^\/parties$/, parties], [/^\/party\/(\d+)$/, partyView], [/^\/udhaar$/, udhaar], [/^\/girvi$/, girvi], [/^\/girvi\/(\d+)$/, girviView], [/^\/reports$/, reports],
-  [/^\/stock$/, stockView], [/^\/labels\/([\d,]+)$/, labelsView], [/^\/karigar$/, karigarList], [/^\/karigar\/(\d+)$/, karigarView], [/^\/import$/, importView], [/^\/settings$/, settings], [/^\/users$/, users], [/^\/audit$/, auditView], [/^\/ai$/, aiView],
+  [/^\/stock$/, stockView], [/^\/labels\/([\d,]+)$/, labelsView], [/^\/karigar$/, karigarList], [/^\/karigar\/(\d+)$/, karigarView], [/^\/import$/, importView], [/^\/settings$/, settings], [/^\/users$/, users], [/^\/audit$/, auditView], [/^\/ai$/, aiView], [/^\/backup$/, backupView],
 ];
+// Detail page path prefix -> the menu item that should stay highlighted.
+const NAV_PARENT = { '/bill/': '/bills/invoice', '/purchase/': '/purchases', '/party/': '/parties', '/girvi/': '/girvi', '/karigar/': '/karigar', '/labels/': '/stock' };
+// Draw the page for the current address. Runs on every address change.
 async function route() {
   const path = location.hash.slice(1) || '/';
   document.body.classList.remove('thermal');
   main.oninput = main.onchange = main.onclick = null;
-  document.querySelector('.side').classList.remove('open');
-  document.querySelectorAll('a.nav').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + path || (path.startsWith('/girvi/') && a.getAttribute('href') === '#/girvi') || (path.startsWith('/karigar/') && a.getAttribute('href') === '#/karigar') || (path.startsWith('/labels/') && a.getAttribute('href') === '#/stock')));
+  document.querySelector('.side').classList.remove('open'); document.getElementById('menu').setAttribute('aria-expanded', 'false');
+  // Highlight the menu item of this page. Detail pages light up their list page (bill 12 -> Bills).
+  const menuPath = Object.entries(NAV_PARENT).find(([prefix]) => path.startsWith(prefix))?.[1] || path;
+  document.querySelectorAll('a.nav').forEach(a => {
+    const on = a.getAttribute('href') === '#' + menuPath;
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
@@ -144,6 +174,7 @@ async function rates() {
 const newLine = metal => ({ metal, desc: '', purity: metal === 'gold' ? '22K' : '925', huid: '', gross: '', less: '', makingType: 'per_g', making: '', stone: '', hallmark: '', discount: '', rate: '', pcs: 1 });
 const newOld = metal => ({ metal, desc: '', gross: '', less: '', purity: metal === 'gold' ? '91.6' : '92.5', cutType: 'pct', cut: '2', rate: '' });
 
+// New bill or quotation: item lines, purana gold lines, customer, payments, live total, preview and save.
 async function billForm(kind) {
   if (!canWrite()) throw new Error('CA bill nahi bana sakta');
   const st = { kind, customer: { name: '', mobile: '', address: '', gstin: '', pan: '', state_code: '' }, lines: [newLine('gold')], oldLines: [], payments: [{ mode: 'cash', amount: '' }], due_date: '' };
@@ -403,6 +434,7 @@ function invoiceDoc({ b, payments, open, qr, words, s, cn, copy }) {
       <div class="box cols bottom two"><div>Customer signature<div class="signspace"></div></div><div class="signbox">For: ${esc(s.shop.name)}<div class="signspace"></div><b>Authorized Signatory</b></div></div></article>` : ''}`;
 }
 
+// One bill: printable invoice (3 copies), WhatsApp, cancel / return / convert buttons.
 async function billView(id) {
   const { bill: b, payments, open, qr, words, settings: s, creditNote: cn } = await api('/api/bills/' + id);
   const isInv = b.kind === 'invoice';
@@ -507,11 +539,13 @@ async function purchaseForm() {
   };
   draw();
 }
+// List of kharid vouchers.
 async function purchaseList() {
   const rows = await api('/api/purchases');
   main.innerHTML = top('Kharid vouchers', canWrite() ? '<a class="btn primary" href="#/new/purchase">+ Naya voucher</a>' : '') + `<div class="card">${table(['Number', 'Date', 'Naam', 'Mobile', 'Total', ''],
     rows.map(p => `<tr><td><a href="#/purchase/${p.id}">${esc(p.number)}</a></td><td>${esc(p.date)}</td><td>${esc(p.name)}</td><td>${esc(p.mobile)}</td><td class="n">${M(p.total)}</td><td>${p.status === 'cancelled' ? '<span class="tag">cancelled</span>' : ''}</td></tr>`), { num: [4] })}</div>`;
 }
+// One kharid voucher, printable.
 async function purchaseView(id) {
   const { purchase: p, settings: s, words } = await api('/api/purchases/' + id);
   const cancelled = p.status === 'cancelled';
@@ -556,9 +590,12 @@ async function parties() {
   if (pa) pa.onsubmit = async e => { e.preventDefault(); try { const r = await post('/api/parties', form(pa)); location.hash = '#/party/' + r.id; } catch (x) { flash(document.getElementById('pam'), x.message); } };
   await draw('');
 }
+// One party: payment entry, printable statement (khata), open bills, udhaar diary.
 async function partyView(id) {
-  const d = await api('/api/parties/' + id), p = d.party;
-  main.innerHTML = top(p.name, (d.balance > 0 ? waBtn(p.mobile, udhaarMsg(p.name, d.balance), 'WhatsApp yaad dilao') : '') + '<button class="btn dark" onclick="print()">Statement print / PDF</button>') + `
+  const [d, ud] = await Promise.all([api('/api/parties/' + id), api('/api/udhaar')]), p = d.party;
+  const u = ud.find(x => x.id === p.id); // this party's udhaar row (reminders, vaada, next step), if any
+  const diary = await udhaarDiary(p, u);
+  main.innerHTML = top(p.name, (u && u.balance > 0 ? remindBtn(u, 'WhatsApp yaad dilao') : '') + '<button class="btn dark" onclick="print()">Statement print / PDF</button>') + `
     ${canWrite() ? `<form class="card noprint" id="pay"><h2>Payment entry</h2><div class="row">
       <div><label for="pd">Kaunsa</label><select id="pd" name="direction">${opt('in', 'Party ne diya (jama)')}${opt('out', 'Dukaan ne diya')}</select></div>
       <div><label for="pamt">Amount ₹</label><input id="pamt" name="amount" required inputmode="decimal"></div>
@@ -573,7 +610,9 @@ async function partyView(id) {
       <div class="sec">Khata</div>
       ${table(['Date', 'Type', 'Ref', 'Note', 'Debit (lena)', 'Credit (jama)', 'Balance'], d.ledger.map(l => `<tr><td>${esc(l.date)}</td><td>${esc(l.ref_type)}</td>
         <td>${l.invoice_id ? `<a href="#/bill/${l.invoice_id}">${esc(l.ref_no)}</a>` : esc(l.ref_no)}</td><td>${esc(l.note)}</td><td class="n">${Number(l.debit) ? M(l.debit) : ''}</td>
-        <td class="n">${Number(l.credit) ? M(l.credit) : ''}</td><td class="n">${M(l.balance)}</td></tr>`), { num: [4, 5, 6] })}</div></div>`;
+        <td class="n">${Number(l.credit) ? M(l.credit) : ''}</td><td class="n">${M(l.balance)}</td></tr>`), { num: [4, 5, 6] })}</div></div>
+    ${diary}`;
+  wireDiary(p.id);
   const pay = document.getElementById('pay');
   if (pay) pay.onsubmit = async e => {
     e.preventDefault(); const f = form(pay);
@@ -582,15 +621,136 @@ async function partyView(id) {
   };
 }
 
-// ---------------- udhaar & girvi ----------------
-async function udhaar() {
-  const rows = (await api('/api/udhaar')).filter(u => u.balance > 0);
-  main.innerHTML = top('Udhaar list', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button>') + `<div class="card">${table(['Party', 'Mobile', 'Baaki', '0-30', '31-60', '61-90', '90+', 'Din', ''],
-    rows.map(u => `<tr><td><a href="#/party/${u.id}">${esc(u.name)}</a></td><td>${esc(u.mobile)}</td><td class="n"><b>${M(u.balance)}</b></td>${['0-30', '31-60', '61-90', '90+'].map(k => `<td class="n">${u.buckets[k] ? M(u.buckets[k]) : ''}</td>`).join('')}
-      <td class="n">${u.oldestDays ?? ''}</td><td>${u.overdue ? '<span class="tag bad">Overdue</span> ' : ''}${waBtn(u.mobile, udhaarMsg(u.name, u.balance))}</td></tr>`), { num: [2, 3, 4, 5, 6, 7], empty: 'Kisi ka udhaar baaki nahi' })}
-    <p class="muted" style="margin:10px 0 0">Kul ${rows.length} party · ₹${M(rows.reduce((x, u) => x + u.balance, 0))} baaki. WhatsApp dabane par message bhara hua khulega, aapko sirf Send dabana hai.</p></div>`;
+// ---------------- udhaar ----------------
+// The server tells us, per party, what to do next (`next`, see udhaarNext in shared/calc.js).
+// Here: the label and colour for each of those.
+const NEXT = { promise_broken: ['Vaada toota', 'bad'], promise_today: ['Aaj vaade ka din', 'gold'], remind: ['Yaad dilana hai', 'gold'], wait: ['Vaada diya hai', 'ok'], ok: ['', ''] };
+const TODO = ['promise_broken', 'promise_today', 'remind']; // these show in "Aaj ka kaam"
+const dmy = d => d ? String(d).slice(0, 10).split('-').reverse().join('-') : '';
+const daysSince = d => Math.round((new Date(today()) - new Date(String(d).slice(0, 10))) / 864e5);
+
+// The WhatsApp text for one udhaar row. If a vaada was broken or is due today, the vaada message is used.
+function udhaarMsg(u) {
+  const promised = u.promise && ['promise_broken', 'promise_today'].includes(u.next);
+  return fill(promised ? S.udhaar.promise_reminder : S.udhaar.reminder, {
+    name: u.name, amount: M(u.balance), days: u.oldestDays ?? 0, shop: S.shop.name, upi: S.upi.id || '',
+    promise_date: promised ? dmy(u.promise.promise_date) : '', promise_amount: promised ? M(u.promise.promise_amount) : '' });
 }
+// WhatsApp button that also writes "reminder bheja" in the party's udhaar diary (see the click handler below).
+const remindBtn = (u, label = 'WhatsApp') => {
+  const b = waBtn(u.mobile, udhaarMsg(u), label);
+  return b && canWrite() ? b.replace('<a ', `<a data-remind="${u.id}" `) : b;
+};
+// One click handler for every reminder button on every page: log it, mark the button, refresh the menu badge.
+// The WhatsApp chat still opens normally (we do not stop the link).
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-remind]'); if (!a) return;
+  post(`/api/udhaar/${a.dataset.remind}/followup`, { kind: 'reminder', note: 'WhatsApp' })
+    .then(() => { a.textContent = 'Bheja ✓'; a.closest('tr')?.classList.add('done'); refreshBadge(); })
+    .catch(() => {});
+});
+// Last reminder as "aaj" / "3 din pehle", with how many reminders in total.
+const lastSent = u => u.lastReminder ? `${daysSince(u.lastReminder) ? daysSince(u.lastReminder) + ' din pehle' : 'aaj'} · ${u.reminders} baar` : '—';
+const vaadaText = u => u.promise ? `${dmy(u.promise.promise_date)}${u.promise.promise_amount ? ' · ₹' + M(u.promise.promise_amount) : ''}` : '—';
+
+// Menu badge: how many udhaar parties need something today.
+async function refreshBadge() {
+  const b = document.getElementById('udhaar-badge');
+  try { const s = await api('/api/udhaar/summary'); b.textContent = s.todo; b.hidden = !s.todo; b.title = `${s.todo} party ko aaj yaad dilana / vaada dekhna hai`; } catch { b.hidden = true; }
+}
+
+// Udhaar page: totals on top, filter (aaj ka kaam / sab / overdue / vaada), the list, and a small vaada form.
+async function udhaar() {
+  const all = (await api('/api/udhaar')).filter(u => u.balance > 0);
+  const todo = all.filter(u => TODO.includes(u.next));
+  const sum = list => list.reduce((x, u) => x + u.balance, 0);
+  const FILTERS = { todo: ['Aaj ka kaam', u => TODO.includes(u.next)], all: ['Sab', () => true], overdue: ['Overdue', u => u.overdue], vaada: ['Vaada wale', u => u.promise && u.next !== 'ok'] };
+  main.innerHTML = top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button>') + `
+    <div class="grid g4" style="margin-bottom:16px">
+      <div class="kpi dark"><span>Kul udhaar baaki</span><b>₹${M(sum(all))}</b><small>${all.length} party</small></div>
+      <div class="kpi"><span>Overdue (due date nikal gayi)</span><b>₹${M(sum(all.filter(u => u.overdue)))}</b><small>${all.filter(u => u.overdue).length} party</small></div>
+      <div class="kpi"><span>Aaj ka kaam</span><b>${todo.length} party</b><small>Yaad dilana ${all.filter(u => u.next === 'remind').length} · vaada ${all.filter(u => u.next.startsWith('promise')).length}</small></div>
+      <div class="kpi"><span>Vaade aage ke</span><b>${all.filter(u => u.next === 'wait').length} party</b><small>₹${M(sum(all.filter(u => u.next === 'wait')))} aane wala</small></div>
+    </div>
+    <form class="card noprint" id="vf" hidden><h2 id="vft">Vaada likho</h2><div class="row">
+      <div><label for="vd">Kab tak dega</label><input id="vd" name="promise_date" type="date" min="${today()}" required></div>
+      <div><label for="va">Kitna ₹ (khaali = kuch bhi)</label><input id="va" name="promise_amount" inputmode="decimal"></div>
+      <div><label for="vn">Note</label><input id="vn" name="note" placeholder="jaise: fasal bikne par"></div>
+      <button class="btn primary" style="flex:0 0 auto">Save</button><button type="button" class="btn" id="vfc" style="flex:0 0 auto">Band karo</button></div><p id="vfm"></p></form>
+    <div class="card">
+      <div class="row noprint" style="align-items:center;margin-bottom:10px">
+        <div class="toolbar" role="radiogroup" aria-label="Kaunse dikhayein" style="flex:3 1 420px">${Object.entries(FILTERS).map(([k, [label, fn]]) => `<label class="pill"><input type="radio" name="uf" value="${k}" ${k === (todo.length ? 'todo' : 'all') ? 'checked' : ''}> ${label} (${all.filter(fn).length})</label>`).join('')}</div>
+        <div><label for="uq">Naam ya mobile</label><input id="uq" type="search" placeholder="Dhoondo"></div>
+      </div>
+      <div id="ulist" class="udh"></div>
+      <p class="muted" style="margin:10px 0 0">WhatsApp dabane par message bhara hua khulega, sirf Send dabana hai; app apne aap "reminder bheja" likh leti hai.
+        Overdue party ko har ${S.udhaar.remind_every_days || 7} din par dobara yaad dilane ko kehti hai. Vaada likhne par us din tak "Aaj ka kaam" mein nahi aayegi.
+        Paisa aaye to party ke naam par jaakar "Payment entry" karo.</p>
+    </div>`;
+
+  const draw = () => {
+    const f = document.querySelector('[name=uf]:checked').value, s = document.getElementById('uq').value.trim().toLowerCase();
+    const rows = all.filter(FILTERS[f][1]).filter(u => !s || u.name.toLowerCase().includes(s) || String(u.mobile).includes(s));
+    document.getElementById('ulist').innerHTML = table(['Party', 'Baaki ₹', 'Kitne din', '90+ din ka', 'Aakhri yaad', 'Vaada', 'Kya karna hai', ''], rows.map(u => {
+      const [label, cls] = NEXT[u.next];
+      return `<tr><td><a href="#/party/${u.id}"><b>${esc(u.name)}</b></a><br><small class="muted">${esc(u.mobile)}</small></td>
+        <td class="n"><b>${M(u.balance)}</b></td><td class="n">${u.oldestDays ?? ''}${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}</td>
+        <td class="n">${u.buckets['90+'] ? M(u.buckets['90+']) : ''}</td><td>${lastSent(u)}</td><td>${vaadaText(u)}</td>
+        <td>${label ? `<span class="tag ${cls}">${label}</span>` : ''}</td>
+        <td><div class="toolbar">${remindBtn(u)}${canWrite() ? `<button class="btn small" data-vaada="${u.id}">Vaada</button>` : ''}<a class="btn small" href="#/party/${u.id}">Jama / khata</a></div></td></tr>`;
+    }), { num: [1, 2, 3], empty: f === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Kisi ka udhaar baaki nahi' });
+  };
+  main.onchange = e => { if (e.target.name === 'uf') draw(); };
+  main.oninput = e => { if (e.target.id === 'uq') draw(); };
+
+  // Vaada form opens on top for the chosen party.
+  const vf = document.getElementById('vf');
+  let vaadaFor = null;
+  main.onclick = e => {
+    const b = e.target.closest('[data-vaada]'); if (!b) return;
+    vaadaFor = all.find(u => u.id === Number(b.dataset.vaada));
+    document.getElementById('vft').textContent = `Vaada: ${vaadaFor.name} (baaki ₹${M(vaadaFor.balance)})`;
+    vf.hidden = false; vf.reset(); vf.scrollIntoView({ behavior: 'smooth' }); document.getElementById('vd').focus();
+  };
+  document.getElementById('vfc').onclick = () => { vf.hidden = true; };
+  vf.onsubmit = async e => {
+    e.preventDefault();
+    try { await post(`/api/udhaar/${vaadaFor.id}/followup`, { kind: 'promise', ...form(vf) }); refreshBadge(); route(); }
+    catch (x) { flash(document.getElementById('vfm'), x.message); }
+  };
+  draw();
+}
+
+// Udhaar diary inside the party page: write a vaada or a note, see every reminder / vaada / note.
+async function udhaarDiary(p, u) {
+  const list = await api(`/api/udhaar/${p.id}/followups`);
+  const KIND = { reminder: 'WhatsApp yaad', promise: 'Vaada', note: 'Note' };
+  return `<div class="card noprint"><h2>Udhaar diary ${u && NEXT[u.next][0] ? `<span class="tag ${NEXT[u.next][1]}">${NEXT[u.next][0]}</span>` : ''}</h2>
+    ${canWrite() ? `<form id="df" class="row">
+      <div><label for="dk">Kya likhna hai</label><select id="dk" name="kind">${opt('promise', 'Vaada (kab dega)')}${opt('note', 'Note')}</select></div>
+      <div data-pf><label for="dd">Kab tak</label><input id="dd" name="promise_date" type="date" min="${today()}"></div>
+      <div data-pf><label for="da">Kitna ₹</label><input id="da" name="promise_amount" inputmode="decimal"></div>
+      <div><label for="dn">Note</label><input id="dn" name="note"></div>
+      <button class="btn primary" style="flex:0 0 auto">Save</button></form><p id="dm"></p>` : ''}
+    ${table(['Date', 'Kya', 'Vaada', 'Note', 'Kisne'], list.map(f => `<tr><td>${dmy(f.date)}</td><td>${KIND[f.kind]}</td>
+      <td>${f.kind === 'promise' ? `${dmy(f.promise_date)}${Number(f.promise_amount) ? ' · ₹' + M(f.promise_amount) : ''}` : ''}</td><td>${esc(f.note)}</td><td>${esc(f.staff)}</td></tr>`),
+      { empty: 'Abhi kuch nahi likha' })}</div>`;
+}
+// Make the diary form work: show date/amount only for a vaada, save, redraw.
+function wireDiary(partyId) {
+  const df = document.getElementById('df'); if (!df) return;
+  const showPromise = () => df.querySelectorAll('[data-pf]').forEach(el => { el.hidden = df.kind.value !== 'promise'; });
+  df.kind.onchange = showPromise; showPromise();
+  df.onsubmit = async e => {
+    e.preventDefault();
+    try { await post(`/api/udhaar/${partyId}/followup`, form(df)); refreshBadge(); route(); }
+    catch (x) { flash(document.getElementById('dm'), x.message); }
+  };
+}
+
+// ---------------- girvi ----------------
 const G_STATUS = { chalu: 'Chalu', chhuda: 'Chhuda', neelam: 'Neelam' };
+// Girvi list (only old girvi brought in by import) with interest due today.
 async function girvi() {
   const qs = new URLSearchParams(sessionStorage.getItem('gq') || 'status=chalu');
   const rows = await api('/api/girvi?' + qs);
@@ -616,6 +776,7 @@ async function girvi() {
   document.getElementById('gf').onsubmit = e => { e.preventDefault(); sessionStorage.setItem('gq', new URLSearchParams(form(e.target))); route(); };
 }
 
+// One girvi: interest till today, jama, chhudana (release), neelam, printable receipt.
 async function girviView(id) {
   const { girvi: g, payments, settings: s } = await api('/api/girvi/' + id);
   const chalu = g.status === 'chalu';
@@ -649,6 +810,7 @@ async function girviView(id) {
       ${g.note ? `<p><b>Note:</b> ${esc(g.note)}</p>` : ''}
       <div class="box cols bottom two"><div>Girvi rakhne wale ka sign<div class="signspace"></div></div><div class="signbox">For: ${esc(s.shop.name)}<div class="signspace"></div><b>Authorized Signatory</b></div></div></article>`;
   const done = () => route();
+refreshBadge();
   const gj = document.getElementById('gj');
   if (gj) gj.onsubmit = async e => { e.preventDefault(); try { await post(`/api/girvi/${id}/payment`, form(gj)); done(); } catch (x) { flash(document.getElementById('jmsg'), x.message); } };
   const gr = document.getElementById('gr');
@@ -666,6 +828,7 @@ async function girviView(id) {
 // ---------------- reports ----------------
 const REPORTS = { daybook: 'Day book', cashbook: 'Cash book / bank book', sales: 'Sale (gold/chandi)', oldgold: 'Purana gold/chandi', udhaar: 'Udhaar',
   gst: 'GST (GSTR-1 / 3B)', quotations: 'Quotation', cancelled: 'Cancel bills', staff: 'Staff-wise sale', girvi: 'Girvi', stock: 'Stock (dukaan mein)' };
+// Reports page: pick a report and dates, see it, download CSV for Excel.
 async function reports() {
   const t = today(), first = t.slice(0, 8) + '01';
   main.innerHTML = top('Reports') + `<form id="rf" class="card row noprint"><div><label for="rn">Report</label><select id="rn" name="name">${Object.entries(REPORTS).map(([k, v]) => opt(k, v)).join('')}</select></div>
@@ -758,6 +921,7 @@ async function labelsView(ids) {
 // ---------------- karigar khata ----------------
 const KG = mg => `${mg < 0 ? '−' : ''}${W(Math.abs(mg))} g`;
 const kgBal = k => [k.gold_mg && `Gold ${KG(k.gold_mg)}`, k.silver_mg && `Chandi ${KG(k.silver_mg)}`].filter(Boolean).join(' · ') || '—';
+// All karigars with how much metal / money is pending with each.
 async function karigarList() {
   const ks = await api('/api/karigar');
   main.innerHTML = top('Karigar khata') + `<div class="grid g2 split" style="align-items:start">
@@ -773,6 +937,7 @@ async function karigarList() {
   if (kf) kf.onsubmit = async e => { e.preventDefault(); try { const r = await post('/api/karigar', form(kf)); location.hash = '#/karigar/' + r.id; } catch (x) { flash(document.getElementById('kmsg'), x.message); } };
 }
 
+// One karigar: issue metal, receive jewellery, pay labour, printable statement.
 async function karigarView(id) {
   const { karigar: k, txns, balance: b } = await api('/api/karigar/' + id);
   const KIND = { issue: 'Diya (metal)', receive: 'Wapas aaya', pay: 'Majdoori di' };
@@ -869,12 +1034,15 @@ const SETTING_FIELDS = {
     invoice_start: 'Agla bill number kam se kam (purane bill ke aage chalane ke liye, jaise 62)', invoice_prefix: 'Invoice series (dusre tareeke mein)', credit_prefix: 'Credit note (wapsi) series', quotation_prefix: 'Quotation series', purchase_prefix: 'Voucher series', quotation_valid_days: 'Quotation kitne din valid',
     declaration: ['Declaration (bill par)', 'area'], terms: ['Terms and conditions (har line ek point)', 'area'], assurance: ['Hamara bharosa / assurance (page 2; khaali chhodo to page 2 nahi chhapega)', 'area'],
     whatsapp: ['Bill ka WhatsApp message ({name} {number} {date} {total} {paid} {balance} {upi} {shop})', 'area'] }],
-  udhaar: ['Udhaar', { due_days: 'Udhaar kitne din mein wapas (default)', reminder: ['WhatsApp yaad dilana ({name} {amount} {upi} {shop})', 'area'] }],
+  udhaar: ['Udhaar', { due_days: 'Udhaar kitne din mein wapas (default)', remind_every_days: 'Overdue party ko kitne din par dobara yaad dilayein',
+    reminder: ['WhatsApp yaad dilana ({name} {amount} {days} {upi} {shop})', 'area'],
+    promise_reminder: ['Vaada toota / aaj vaada ho to ye message ({name} {promise_date} {promise_amount} {amount} {upi} {shop})', 'area'] }],
   girvi: ['Girvi byaaj', { method: ['Byaaj ka tareeka', [['month', 'Har shuru hua mahina'], ['day', 'Din ke hisaab se'], ['compound', 'Saal baad byaaj mool mein judta hai']]],
     min_months: 'Kam se kam mahine ka byaaj', overdue_months: 'Itne mahine baad "purani"',
     reminder: ['WhatsApp message ({name} {no} {item} {due} {interest} {shop})', 'area'] }],
   rules: ['Niyam (CA se confirm karke)', { cash_limit: ['Cash limit ₹ (ek aadmi, ek din; is se kam lena)', 'money'], pan_limit: ['Is ₹ se bade bill par PAN zaroori', 'money'], staff_discount_limit: ['Staff ka max discount ₹ per bill', 'money'] }],
 };
+// Owner: all shop settings in one form (built from SETTING_FIELDS above).
 async function settings() {
   const s = await api('/api/settings');
   const field = (k, f, def) => {
@@ -898,6 +1066,26 @@ async function settings() {
       body[k][f] = type === 'money' || type === 'pct' ? Math.round(Number(v) * 100) : typeof s[k][f] === 'number' ? Number(v) : typeof s[k][f] === 'boolean' ? v === 'true' : v;
     }
     try { S = await put('/api/settings', body); flash(document.getElementById('smsg'), 'Save ho gaya', true); } catch (x) { flash(document.getElementById('smsg'), x.message); }
+  };
+}
+
+// ---------------- backup ----------------
+// Owner page: list of backup files on the server, make one now, download to keep a copy elsewhere.
+async function backupView() {
+  const d = await api('/api/backup');
+  const when = iso => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  main.innerHTML = top('Backup', '<button class="btn primary" id="bnow">Abhi backup banao</button>') + `
+    <div class="card"><h2>Backup kaise kaam karta hai</h2><ol style="margin:0;padding-left:20px;line-height:1.7">
+      <li>${d.auto ? 'Har din apne aap ek backup file server par banti hai (saara data: bill, udhaar, girvi, stock, karigar, settings). Aakhri 30 din ki rakhi jaati hain.' : '<b>Roz ka apne aap backup band hai</b> (BACKUP_DIR=off). Hosting ka backup chalu rakho, ya yahan se khud banao.'}</li>
+      <li><b>Hafte mein ek baar "Download" dabao</b> aur file Google Drive / pen drive mein rakho. Server ya hosting kharab ho jaye to yahi file kaam aayegi.</li>
+      <li>Data wapas laana (restore) server par hota hai: <code>npm run restore -- backups/FILE_KA_NAAM</code>. Ye abhi ka saara data badal deta hai, pehle apne aap ek naya backup banata hai, aur "RESTORE" likhne par hi chalta hai.</li></ol></div>
+    <div class="card"><h2>Server par backup files</h2>${table(['File', 'Kab bani', 'Size', ''], d.files.map((f, i) => `<tr><td>${esc(f.name)}${i === 0 ? ' <span class="tag ok">Sabse naya</span>' : ''}</td><td>${when(f.at)}</td>
+      <td class="n">${(f.size / 1024).toFixed(1)} KB</td><td><button class="btn small" data-dl="/api/backup/${encodeURIComponent(f.name)}">Download</button></td></tr>`), { num: [2], empty: 'Abhi koi backup nahi bana' })}
+      <p id="bmsg"></p></div>`;
+  document.getElementById('bnow').onclick = async e => {
+    e.target.disabled = true;
+    try { const b = await post('/api/backup'); await route(); flash(document.getElementById('bmsg'), `Backup ban gaya: ${b.name} (${b.rows} entries)`, true); }
+    catch (x) { flash(document.getElementById('bmsg'), x.message); e.target.disabled = false; }
   };
 }
 
@@ -931,6 +1119,7 @@ async function users() {
     try { await put('/api/users/' + t, { active: Number(a) }); route(); } catch (x) { alert(x.message); }
   };
 }
+// Owner: who did what, newest first.
 async function auditView() {
   const rows = await api('/api/audit');
   main.innerHTML = top('Audit log') + `<div class="card"><p style="color:var(--muted)">Ye log koi badal ya mita nahi sakta.</p>${table(['Kab', 'Kisne', 'Kya', 'Kis par', 'Detail'],
@@ -984,7 +1173,7 @@ document.querySelectorAll('[data-o]').forEach(el => { el.hidden = !isOwner(); })
 document.querySelectorAll('[data-w]').forEach(el => { el.hidden = !canWrite(); });
 addEventListener('hashchange', route);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-document.getElementById('menu').onclick = () => document.querySelector('.side').classList.toggle('open');
+document.getElementById('menu').onclick = e => e.currentTarget.setAttribute('aria-expanded', document.querySelector('.side').classList.toggle('open'));
 // Phone: tables turn into cards; each cell shows its column name from the header.
 new MutationObserver(() => main.querySelectorAll('table:not(.sumbox)').forEach(t => {
   if (t.closest('.inv, .doc')) return; // printed documents keep their table shape
@@ -993,3 +1182,5 @@ new MutationObserver(() => main.querySelectorAll('table:not(.sumbox)').forEach(t
   t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (h[i] && !td.dataset.label) td.dataset.label = h[i]; }));
 })).observe(main, { childList: true, subtree: true });
 route();
+
+refreshBadge();

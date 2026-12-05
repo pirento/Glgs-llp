@@ -1,3 +1,6 @@
+/* GLGS app styles. Colours are CSS variables in :root (dark mode below it).
+   Sections: base, buttons/tags, app shell + menu, cards/KPIs, forms, bill entry, invoice document,
+   phone/tablet (@media), print (@media print). */
 :root {
   --paper: #FBF4EE; --stone: #F4DCC9; --ink: #12394A; --muted: #5C6B70; --rule: #E9CFBE;
   --accent: #C2462B; --highlight: #F2C12E; --pink: #E8B4A8; --plum: #5B3A5E; --inverse: #12394A; --card: #fff;
@@ -85,11 +88,23 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-vi
 /* ---------- App shell ---------- */
 .shell { display: grid; grid-template-columns: 224px 1fr; min-height: 100vh; }
 .side { background: var(--inverse); color: #F6E9DF; padding: 18px 12px; position: sticky; top: 0; height: 100vh; overflow: auto; }
-.side .brand { color: #F6E9DF; margin: 4px 8px 18px; font-size: 18px; }
-.side a.nav { display: block; padding: 6px 12px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #d9e3e5; }
-.side a.nav:hover { background: rgba(255,255,255,.07); }
-.side a.nav.on { background: var(--accent); color: #fff; font-weight: 600; }
-.side .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #8fa7ad; margin: 14px 12px 4px; }
+.side .brand { color: #F6E9DF; margin: 4px 8px 16px; font-size: 18px; }
+/* Menu: each group is a soft box, the open page gets an orange fill with a gold bar, "Naya bill" is the gold call-to-action. */
+.side .navgrp { margin: 0 0 8px; padding: 4px 4px 6px; border-radius: 14px; background: rgba(255,255,255,.035); }
+.side .grp { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; color: #F2D58A; margin: 6px 10px 4px; opacity: .85; }
+.side a.nav { position: relative; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 10px; border-radius: 10px; text-decoration: none; font-size: 14px; color: #d9e3e5; }
+.side a.nav .ico { width: 18px; height: 18px; flex: none; opacity: .8; }
+.side a.nav span { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.side a.nav:hover { background: rgba(255,255,255,.08); color: #fff; }
+.side a.nav:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
+.side a.nav.on { background: var(--accent); color: #fff; font-weight: 600; box-shadow: inset 3px 0 0 var(--highlight); }
+.side a.nav.on .ico { opacity: 1; }
+.side a.nav.cta { background: var(--highlight); color: #12394A; font-weight: 700; margin-bottom: 2px; }
+.side a.nav.cta .ico { opacity: 1; }
+.side a.nav.cta:hover { background: #f5cd4f; }
+.side a.nav.cta.on { box-shadow: inset 3px 0 0 var(--accent); }
+.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--highlight); color: #12394A; font: 700 11.5px var(--font); display: inline-grid; place-items: center; }
+.side a.nav.on .badge { background: #fff; color: var(--accent); }
 .side .who { margin: 18px 8px 0; font-size: 13px; color: #b8c8cb; border-top: 1px solid rgba(255,255,255,.12); padding-top: 12px; }
 main:focus { outline: none; }
 main { padding: 22px clamp(14px, 2.5vw, 32px) 60px; min-width: 0; }
@@ -153,6 +168,7 @@ table.lines input, table.lines select { width: 100%; min-width: 0; }
   .menu-btn { display: inline-flex; }
   .side > :not(.brand):not(.menu-btn) { display: none; }
   .side.open > :not(.brand):not(.menu-btn):not([hidden]) { display: block; flex: 1 1 100%; }
+  .side.open .navgrp { margin-top: 6px; }
   .side.open { overflow: auto; }
   .g3, .g4, .g6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* list tables: one card per row, column name above each value */
@@ -184,6 +200,9 @@ table.lines input, table.lines select { width: 100%; min-width: 0; }
 .pill input { width: auto; min-height: 0; margin: 0; accent-color: var(--accent); }
 .pill:has(input:checked) { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 tr.cut td { text-decoration: line-through; color: var(--muted); }
+.udh td:first-child { min-width: 150px; } .udh .toolbar { flex-wrap: nowrap; } .udh .btn { white-space: nowrap; } /* udhaar list: name on one line, buttons side by side */
+@media (max-width: 860px) { .udh .toolbar { flex-wrap: wrap; } }
+tr.done td { background: color-mix(in srgb, var(--ok) 8%, transparent); } /* udhaar row: reminder sent just now */
 /* stock tag labels, 50 x 25 mm */
 .labels { display: grid; grid-template-columns: repeat(auto-fill, 50mm); gap: 3mm; }
 .label { width: 50mm; height: 25mm; box-sizing: border-box; border: 1px dashed #999; background: #fff; color: #000; display: flex; gap: 2mm; padding: 1.5mm; font-size: 8pt; line-height: 1.25; overflow: hidden; break-inside: avoid; }

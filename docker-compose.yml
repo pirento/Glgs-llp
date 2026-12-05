@@ -41,6 +41,8 @@ services:
       AI_URL: http://ai:3005
     depends_on: [settings, billing, khata, reports, ai]
     ports: ["3000:3000"]
+    volumes: [backups:/app/backups] # roz ka backup (gateway banata hai)
 
 volumes:
   dbdata:
+  backups:

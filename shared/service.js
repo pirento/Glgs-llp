@@ -1,3 +1,5 @@
+// Microservice plumbing: how a service trusts the gateway (shared secret + user header)
+// and how a service starts on its own port.
 import './env.js';
 import express from 'express';
 import crypto from 'node:crypto';

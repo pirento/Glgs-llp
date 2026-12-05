@@ -1,3 +1,4 @@
+// Reports service: dashboard numbers, all reports (screen + CSV) and the audit log.
 import express from 'express';
 import { q, one, getSettings } from '../../shared/db.js';
 import { girviInterest } from '../../shared/calc.js';
@@ -5,10 +6,10 @@ import { h, owner, todayIST, addDays } from '../../shared/http.js';
 import { udhaarList } from '../../shared/khata.js';
 import { runReport, toCsv } from './reports.js';
 
-// Reports service: dashboard, all reports (JSON / CSV), audit log.
 const r = express.Router();
 
 const parse = v => typeof v === 'string' ? JSON.parse(v) : v;
+// Dashboard: today's sale and cash, old gold bought, udhaar, girvi, 7-day sale chart, latest bills.
 r.get('/api/dashboard', h(async (req, res) => {
   const d = todayIST(), settings = await getSettings();
   const sale = await one(`SELECT COUNT(*) n, COALESCE(SUM(total),0) total, COALESCE(SUM(udhaar),0) udhaar FROM invoices WHERE kind='invoice' AND status='active' AND date=?`, [d]);
@@ -36,6 +37,7 @@ r.get('/api/dashboard', h(async (req, res) => {
   });
 }));
 
+// Any report by name (see reports.js). ?format=csv downloads it for Excel.
 r.get('/api/reports/:name', h(async (req, res) => {
   const from = req.query.from || todayIST(), to = req.query.to || todayIST();
   const rep = await runReport(req.params.name, { from, to, udhaarList, girviInterest, todayIST, settings: await getSettings() });
@@ -47,6 +49,7 @@ r.get('/api/reports/:name', h(async (req, res) => {
   res.json(rep);
 }));
 
+// Owner: last 500 entries of who did what.
 r.get('/api/audit', owner, h(async (req, res) => res.json(await q('SELECT a.*, u.name user FROM audit a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 500'))));
 
 export default r;

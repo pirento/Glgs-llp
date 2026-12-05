@@ -1,7 +1,9 @@
+// Gateway's own API: public config, the logged-in user, the Users page and the Backup page.
 import express from 'express';
 import { q, one, audit, getSettings } from '../../shared/db.js';
 import { h, bad, owner } from '../../shared/http.js';
 import { clerkUser, sendInvite, CLERK_HOST } from './auth.js';
+import { makeBackup, listBackups, backupPath, BACKUP_DIR } from '../../shared/backup.js';
 
 // Gateway's own routes: public config, login check, users. Body parsing is per route,
 // so request bodies meant for other services are streamed through untouched.
@@ -44,5 +46,20 @@ export const accountRoutes = express.Router();
     if (role && ['owner', 'staff', 'ca'].includes(role)) await q('UPDATE users SET role=? WHERE id=?', [role, id]);
     await audit(req.user.id, 'user_update', 'user', id, { active, role });
     res.json({ ok: true });
+  }));
+
+  // ---------- backup (owner only) ----------
+  // List the files on the server, make one now, or download one to keep on the phone / Google Drive.
+  r.get('/api/backup', owner, (req, res) => res.json({ dir: BACKUP_DIR, auto: process.env.BACKUP_DIR !== 'off', files: listBackups() }));
+  r.post('/api/backup', owner, h(async (req, res) => {
+    const b = await makeBackup();
+    await audit(req.user.id, 'backup_create', 'backup', b.name, { rows: b.rows });
+    res.json(b);
+  }));
+  r.get('/api/backup/:name', owner, h(async (req, res) => {
+    const file = backupPath(req.params.name);
+    if (!file) throw bad('Backup file nahi mili', 404);
+    await audit(req.user.id, 'backup_download', 'backup', req.params.name, '');
+    res.download(file, req.params.name);
   }));
 }

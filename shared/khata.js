@@ -1,6 +1,6 @@
 // Party / khata logic shared by billing, khata, reports and AI services (same database).
-import { q, one } from './db.js';
-import { aging } from './calc.js';
+import { q, one, getSettings } from './db.js';
+import { aging, udhaarNext } from './calc.js';
 import { bad, MOBILE, todayIST } from './http.js';
 
 export async function upsertParty(c, conn, strict = false) {
@@ -31,17 +31,33 @@ export async function cashToday(conn, partyId, mobile, date) {
   return Number(r.s);
 }
 
+// Everyone who owes the shop (or whom the shop owes), with how old the money is and what to do next.
+// One pass over the whole ledger: fine for a single shop (a few thousand rows).
 export async function udhaarList() {
-  const today = todayIST();
-  const rows = await q('SELECT l.party_id, l.date, l.debit, l.credit, l.due_date FROM ledger l ORDER BY l.date, l.id');
+  const today = todayIST(), settings = await getSettings();
+  const rows = await q('SELECT l.party_id, l.date, l.debit, l.credit, l.due_date, l.created_at FROM ledger l ORDER BY l.date, l.id');
   const by = new Map();
   for (const r of rows) { if (!by.has(r.party_id)) by.set(r.party_id, []); by.get(r.party_id).push({ ...r, debit: Number(r.debit), credit: Number(r.credit) }); }
   const parties = new Map((await q('SELECT id, name, mobile, address FROM parties')).map(p => [p.id, p]));
+
+  // Follow-up diary: last reminder, how many reminders, latest promise (vaada) per party.
+  const fu = new Map();
+  for (const f of await q('SELECT party_id, date, kind, promise_date, promise_amount, created_at FROM udhaar_followups ORDER BY id')) {
+    const x = fu.get(f.party_id) || { lastReminder: null, reminders: 0, promise: null };
+    if (f.kind === 'reminder') { x.lastReminder = f.date; x.reminders++; }
+    if (f.kind === 'promise') x.promise = { date: f.date, at: f.created_at, promise_date: f.promise_date, promise_amount: Number(f.promise_amount) };
+    fu.set(f.party_id, x);
+  }
+
   const out = [];
   for (const [pid, es] of by) {
     const balance = es.reduce((s, e) => s + e.debit - e.credit, 0);
     if (!balance) continue;
-    out.push({ ...parties.get(pid), balance, ...aging(es, today) });
+    const age = aging(es, today), f = fu.get(pid) || { lastReminder: null, reminders: 0, promise: null };
+    // Money entered after the vaada was written down counts towards keeping it.
+    const paidSince = f.promise ? es.filter(e => e.created_at >= f.promise.at).reduce((s, e) => s + e.credit, 0) : 0;
+    const next = udhaarNext({ balance, overdue: age.overdue, lastReminder: f.lastReminder, promise: f.promise, paidSince, today, everyDays: Number(settings.udhaar.remind_every_days) || 7 });
+    out.push({ ...parties.get(pid), balance, ...age, ...f, next });
   }
   return out.sort((a, b) => (b.oldestDays ?? -1) - (a.oldestDays ?? -1) || b.balance - a.balance);
 }

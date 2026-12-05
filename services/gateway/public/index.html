@@ -12,41 +12,24 @@
 <meta name="theme-color" content="#12394A">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="home">
-  <div class="orb a" aria-hidden="true"></div><div class="orb b" aria-hidden="true"></div><div class="orb c" aria-hidden="true"></div>
-  <nav>
-    <a class="brand" href="/"><span class="lockup"><img src="/logo.svg" alt=""><span><b>GLGS Jewellers</b><small>Gold &amp; Silver · Billing</small></span></span></a>
-    <a class="btn small" href="#login">Login</a>
-  </nav>
-
-  <section class="hero">
-    <div class="rise">
-      <span class="eyebrow">Gold · Chandi · Hisaab</span>
-      <h1 class="hero-title">Dukaan ka poora hisaab, <mark>ek jagah.</mark></h1>
-      <p class="lead">Gold aur chandi ka GST bill, purana gold weight aur wastage/cut ke saath, ek bill mein cash + UPI + udhaar, girvi ka byaaj aur har party ka khata. Saari calculation paise tak pakki.</p>
-      <ul class="points">
-        <li>Rate board 24K–14K + chandi</li><li>GST invoice + quotation</li><li>Purana gold exchange</li>
-        <li>UPI QR bill par</li><li>Udhaar khata</li><li>Girvi byaaj</li><li>Reports PDF / Excel</li>
-      </ul>
-      <div class="hero-stats">
-        <div><b>3%</b><span>GST apne aap, CGST/SGST ya IGST</span></div>
-        <div><b>0.001 g</b><span>Weight milligram tak</span></div>
-        <div><b>2FA</b><span>Har login par authenticator code</span></div>
-      </div>
+<main class="home">
+  <section class="login-wrap">
+    <div class="login-brand">
+      <img src="/logo.svg" alt="" width="56" height="56">
+      <div><h1>GLGS Jewellers</h1><p>Billing aur hisaab · dukaan ka software</p></div>
     </div>
-
-    <div class="login-card rise" id="login">
+    <div class="login-card" id="login">
       <div id="signin"><p class="muted">Login load ho raha hai…</p></div>
       <div id="state" hidden></div>
-      <small>Owner, staff aur CA — sabka login yahin se. Email par code aur authenticator app (2FA) se.</small>
+      <small>Owner, staff aur CA sabka login yahin se: email par code, phir authenticator app (2FA).</small>
     </div>
   </section>
-  <footer>© GLGS JEWELLERS LLP · glgs.jewellers.llp@gmail.com</footer>
-</div>
+  <footer>GLGS JEWELLERS LLP · glgs.jewellers.llp@gmail.com</footer>
+</main>
 <script type="module">
 import { loadClerk, token } from '/clerk.js';
 const box = document.getElementById('signin'), state = document.getElementById('state');

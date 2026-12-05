@@ -1,6 +1,6 @@
 # GLGS JEWELLERS LLP — Jewellery billing aur hisaab
 
-Dukaan ka apna software: gold aur chandi ka GST bill, quotation, purana gold (exchange aur kharid), ek bill mein cash + UPI + udhaar, bill par UPI QR aur bank details, udhaar khata, girvi (byaaj, jama, chhudana), purane udhaar/girvi ka import, reports aur AI munim. Login Clerk se, 2FA zaroori.
+Dukaan ka apna software: gold aur chandi ka GST bill, quotation, purana gold (exchange aur kharid), ek bill mein cash + UPI + udhaar, advance aur rate fix, bill par UPI QR aur bank details, udhaar khata, girvi (byaaj, jama, chhudana), purane udhaar/girvi ka import, reports aur AI munim. Login Clerk se, 2FA zaroori.
 
 **Stack:** Node.js 18+ · Express · MySQL / MariaDB · bina build ka plain HTML/JS frontend · microservices.
 
@@ -18,7 +18,7 @@ services/
   gateway/   :3000       home page, Clerk login check (2FA), users, aur /api ko sahi service tak bhejna
   settings/  :3001       /api/settings, /api/rates
   billing/   :3002       /api/bills (invoice, quotation, cancel, convert), /api/purchases
-  khata/     :3003       /api/parties, /api/payments, /api/udhaar, /api/girvi, /api/import
+  khata/     :3003       /api/parties, /api/payments, /api/udhaar, /api/advances, /api/girvi, /api/import
   reports/   :3004       /api/dashboard, /api/reports, /api/audit
   ai/        :3005       /api/ai (AI munim)
 test/                    engine aur gateway-bharosa ke test
@@ -85,7 +85,7 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 
 **Bill number:** default `2026/061` jaisa (financial year / number). Purane bill ke aage chalana ho to Settings → Bill format → "Agla bill number" (jaise 62).
 
-**Bill aur print:** invoice A4 ke ek page par purane GLGS bill jaisa box wala format (logo, GSTIN, Bill To, HUID items, rakam shabdon mein, Sub total/GST/Total/Received/Balance, bank + UPI QR, terms, signatory), dusre page par "Hamara bharosa" (Settings → Bill format se badlo). Screen par rang, print black & white printer ke liye saaf (fill nahi, logo grey). 80mm thermal bhi.
+**Bill aur print:** invoice A4 ke ek page par purane GLGS bill jaisa box wala format (logo, GSTIN, Bill To, HUID items, rakam shabdon mein, Sub total/GST/Total/Received/Balance, bank + UPI QR, terms, signatory), dusre page par "Hamara bharosa" (Settings → Bill format se badlo). Screen par rang, Print / PDF black & white printer ke liye saaf (fill nahi, logo grey). **Colour print** button se bill screen jaise rangon mein chhapta hai. 80mm thermal bhi.
 
 **Hisaab ke niyam:** naye gehne par wastage nahi: taxable = metal + making + stone + hallmark − discount; 3% GST (same state CGST+SGST, doosra state IGST); total nearest rupee; purana gold = net × purity × 24K rate × (1 − wastage/cut%) ya (net − gram cut) × purity. HSN default gold 711319, chandi 711311 (Settings → GST).
 
@@ -106,11 +106,22 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 - **Approval**: stock ka gehna customer ko ghar dikhane do (naam + mobile). "Wapas aaya" se stock mein; pasand aaye to bill mein HUID daalo, apne aap "bik gaya". WhatsApp yaad dilao.
 - **Stock label**: 50 x 25 mm tag par QR (HUID), weight, purity. Scanner se scan karo to HUID bill mein seedha aata hai.
 - **Menu**: kaam ke hisaab se 6 hisson mein (Naya banao, Aaj, Paisa / khata, Maal, Record, Owner), har button ke saath icon. "Naya bill" peela, khula page naarangi. Udhaar par number = aaj kitni party ko yaad dilana hai.
-- **Udhaar**: upar kul baaki, overdue, aaj ka kaam, aage ke vaade. Filter: Aaj ka kaam / Sab / Overdue / Vaada wale, naam-mobile se dhoondo.
+- **Udhaar**: upar kul baaki, overdue, aaj ka kaam, aage ke vaade. Baayein grahak ki list (card: naam, baaki, kitne din, aakhri jama, vaada), daayein jis par click karo uska poora **profile**. Filter: Aaj ka kaam / Sab / Overdue / Vaada wale, naam-mobile se dhoondo. Phone par pehle list, click karne par profile alag screen par ("← Udhaar list" se wapas).
   - WhatsApp dabate hi message bhara hua khulta hai aur app "reminder bheja" apne aap likh leti hai (kab, kitni baar).
-  - Overdue party ko har 7 din (Settings → Udhaar) par dobara yaad dilane ko kehti hai.
-  - **Vaada**: party kahe "15 tareekh ko 5000 dunga" to Vaada likho. Us din tak wo "Aaj ka kaam" mein nahi aati; din par paisa na aaye to "Vaada toota" dikhta hai aur WhatsApp mein vaade wala message jaata hai.
-  - Party page par **Udhaar diary**: har reminder, vaada aur note (kisne likha) ek jagah.
+  - Overdue grahak ko har 7 din (Settings → Udhaar) par dobara yaad dilane ko kehti hai.
+  - **Vaada**: grahak kahe "15 tareekh ko 5000 dunga" to Vaada likho. Us din tak wo "Aaj ka kaam" mein nahi aata; din par paisa na aaye to "Vaada toota" dikhta hai aur WhatsApp mein vaade wala message jaata hai.
+- **Grahak profile** (Udhaar page par daayein, aur Grahak / party → kisi par click): ek jagah sab kuch.
+  - Upar: naam, mobile, tag (Overdue, vaada), kul baaki (lena laal, dukaan par jama hara).
+  - Button: **Jama karo**, + Naya bill (grahak bhara hua), + Advance / rate fix, WhatsApp, Vaada / note, Statement print, owner ke liye Badlo / Delete.
+  - 4 dabbe: khule bill ka udhaar, kitna purana, aakhri jama, advance bacha.
+  - Tab: Khule bill (har bill par "Is bill par jama"), Sab bill, Jama / payment (kab kitna aaya; owner Badlo / Hatao), Khata (print hone wala statement), Advance / rate fix, Diary (har reminder, vaada, note).
+  - **Jama karo**: jitna aaya utna likho (thoda, aadha ya "Poora"), cash / UPI / card / bank / cheque, chaho to kis bill par. Baaki turant kam hota hai. Baaki se zyada likho to app poochti hai (zyada paisa grahak ke khate mein jama rehta hai).
+- **Advance / rate fix** (menu: Paisa / khata): grahak abhi paisa deta hai, chaho to aaj ka rate kuch gram ke liye fix.
+  - Naya advance: mobile (purana grahak apne aap), kitna ₹, kaise. "Rate fix" tick karo to metal, purity, rate (aaj ka board; owner doosra likh sakta hai), kitne gram (khaali = rakam ÷ rate), kab tak.
+  - Save karte hi Advance Receipt (AD/26-27/0001) print / WhatsApp. Paisa cashbook aur grahak ke khate mein jama.
+  - Bill banate waqt mobile daalte hi "Advance / rate fix" dabba aata hai: advance chuno, utna paisa bill mein lagta hai jitna bill ko chahiye. Same metal + purity wali line par "Rate fix" apne aap tick, us par fix rate lagta hai (bache gram tak; zyada ho to line do mein todo). Tareekh nikal gayi ho to paisa lagta hai, rate aaj ka.
+  - Bill cancel / delete / badlo to advance phir se khul jata hai. Owner: advance badlo (bill mein lagne ke baad sirf note aur tareekh), **Wapas do** (bacha paisa lauta ke band), Delete (sirf jab kisi bill mein na laga ho).
+  - List: Chalu / Poora laga / Wapas diya / Sab; upar kul bacha paisa aur gold / chandi ke bache fix gram.
 - **Backup**: roz apne aap ek file; Owner → Backup page par "Abhi backup banao" aur Download. Data wapas laana sirf server par: `npm run restore -- backups/FILE` (pehle abhi ka backup banata hai, "RESTORE" likhne par hi chalta hai). Command se backup: `npm run backup`.
 - **Search (har page ke upar)**: bill number, customer/party ka naam, mobile, GSTIN, HUID, girvi number, saamaan ka naam ya bill ka ₹ amount (jaise 71173) likho. Bills, quotation, party (kitna lena/dena), kharid voucher, girvi, stock aur karigar sab ek saath dikhte hain; click karke kholo. Enter = poora results page. Keyboard par kahin bhi `/` dabao to search khulta hai.
 - **Reports**: 15 reports 6 hisson mein (Roz ka hisaab, Bikri, Purana gold, Khata, Maal, GST/CA). Nayi: Payment register, Bill register, Karigar baaki, Rate history.

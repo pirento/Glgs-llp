@@ -7,14 +7,21 @@ import QRCode from 'qrcode';
 import { q, one, tx, audit, nextNumber, getSettings, rateMap } from '../../shared/db.js';
 import { computeBill, oldLine, toPaise, toMg, fyLabel, upiLink, inWords, GOLD_PURITIES, SILVER_PURITIES } from '../../shared/calc.js';
 import { h, bad, owner, todayIST, addDays, MOBILE, MODES_IN, sureDelete } from '../../shared/http.js';
-import { upsertParty, cashToday } from '../../shared/khata.js';
+import { upsertParty, cashToday, advanceState } from '../../shared/khata.js';
 
 const r = express.Router();
 
 // Fill rates from the rate board. Only the owner may type a different rate.
-function prepareInput(body, rates, settings, user) {
+// adv: the customer's advance used in this bill. Lines marked `fixed` take its fixed rate (anyone may use that);
+// the advance money becomes a payment of mode 'advance'.
+function prepareInput(body, rates, settings, user, adv = null) {
   const ownerRate = user.role === 'owner';
   const lines = (body.lines || []).map(l => {
+    if (l.fixed && adv) {
+      if (!adv.rate) throw bad(`Advance ${adv.number} mein rate fix nahi hai`);
+      if (adv.metal !== l.metal || adv.purity !== l.purity) throw bad(`Rate fix sirf ${adv.metal === 'gold' ? 'gold' : 'chandi'} ${adv.purity} par lagega ("${l.desc || 'line'}" ${l.purity} hai)`);
+      return { ...l, rate: Number(adv.rate), hsn: settings.gst[l.metal === 'silver' ? 'hsn_silver' : 'hsn_gold'] };
+    }
     const board = rates[l.metal]?.[l.purity];
     const rate = ownerRate && l.rate ? toPaise(l.rate) : board;
     if (!rate) throw bad(`${l.metal} ${l.purity} ka aaj ka rate board par nahi hai`);
@@ -28,19 +35,46 @@ function prepareInput(body, rates, settings, user) {
   });
   const cust = body.customer || {};
   const interState = !!(cust.state_code && settings.shop.state_code && cust.state_code !== settings.shop.state_code);
-  return { lines, oldLines, interState, gstBp: Number(settings.gst.rate_bp) || 300, payments: body.payments || [] };
+  const payments = [...(body.payments || [])];
+  if (payments.some(p => p.mode === 'advance')) throw bad('Advance upar "Advance / rate fix" se lagao');
+  if (adv && toPaise(body.advance.amount) > 0) payments.push({ mode: 'advance', amount: body.advance.amount });
+  return { lines, oldLines, interState, gstBp: Number(settings.gst.rate_bp) || 300, payments };
+}
+
+// The advance a bill wants to use: it must be this customer's, still open, and have the money / grams asked for.
+// exceptInvoice: a bill being edited (its own earlier use does not count). lock: inside the saving transaction.
+async function loadAdvance(body, cust, { exceptInvoice = 0, conn, lock = false } = {}) {
+  if (!body.advance?.id) return null;
+  const a = await advanceState(Number(body.advance.id), conn, { exceptInvoice, lock });
+  if (!a) throw bad('Advance nahi mila');
+  if (a.mobile !== cust.mobile) throw bad(`Advance ${a.number} ${a.name} (${a.mobile}) ka hai, is customer ka nahi`);
+  if (a.refund_date) throw bad(`Advance ${a.number} wapas ho chuka hai`);
+  return a;
+}
+// After the maths: money and rate-fixed grams must be within what is left of the advance.
+function checkAdvanceUse(a, calc, input) {
+  if (!a) return { amount: 0, fixedMg: 0 };
+  const amount = calc.payments.filter(p => p.mode === 'advance').reduce((s, p) => s + p.amount, 0);
+  const fixedMg = calc.lines.reduce((s, l, i) => s + (input.lines[i].fixed ? l.net_mg : 0), 0);
+  if (amount > a.left) throw bad(`Advance ${a.number} mein sirf ₹${(a.left / 100).toFixed(2)} bacha hai`);
+  if (fixedMg > a.left_mg) throw bad(`Rate fix mein sirf ${(a.left_mg / 1000).toFixed(3)} g bacha hai. Zyada weight ke liye line do mein todo: ${(a.left_mg / 1000).toFixed(3)} g rate fix par, baaki aaj ke rate par.`);
+  if (fixedMg && a.valid_till && String(a.valid_till).slice(0, 10) < todayIST()) throw bad(`Rate fix ${String(a.valid_till).slice(0, 10)} tak tha, tareekh nikal gayi. Paisa lag sakta hai, rate aaj ka lagega.`);
+  return amount || fixedMg ? { id: a.id, number: a.number, amount, fixedMg } : { amount: 0, fixedMg: 0 };
 }
 
 // Live total while the bill is being typed. Saves nothing.
 r.post('/api/bills/preview', h(async (req, res) => {
-  const settings = await getSettings();
-  const input = prepareInput(req.body, await rateMap(), settings, req.user);
-  if (req.body.kind === 'quotation') input.payments = [];
-  res.json(computeBill(input));
+  const settings = await getSettings(), quote = req.body.kind === 'quotation';
+  const adv = quote ? null : await loadAdvance(req.body, req.body.customer || {}, { exceptInvoice: Number(req.body.edit_id) || 0 });
+  const input = prepareInput(req.body, await rateMap(), settings, req.user, adv);
+  if (quote) input.payments = [];
+  const calc = computeBill(input);
+  calc.advance = checkAdvanceUse(adv, calc, input);
+  res.json(calc);
 }));
 
 // Check a bill before it is saved (new or edited): customer details, rates, PAN / udhaar rules, staff discount.
-async function checkBill(body, user, kind) {
+async function checkBill(body, user, kind, exceptInvoice = 0) {
   const settings = await getSettings(), rates = await rateMap();
   const cust = { name: '', mobile: '', address: '', gstin: '', pan: '', state_code: '', ...(body.customer || {}) };
   cust.gstin = String(cust.gstin || '').toUpperCase().trim(); cust.pan = String(cust.pan || '').toUpperCase().trim();
@@ -48,18 +82,27 @@ async function checkBill(body, user, kind) {
   if (cust.gstin && !/^\d{2}[A-Z0-9]{13}$/.test(cust.gstin)) throw bad('GSTIN galat hai');
   if (cust.gstin && !cust.state_code) cust.state_code = cust.gstin.slice(0, 2);
   if (cust.pan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(cust.pan)) throw bad('PAN galat hai');
-  const input = prepareInput({ ...body, customer: cust }, rates, settings, user);
+  for (const p of body.payments || []) if (!MODES_IN.includes(p.mode)) throw bad(`Payment mode galat: ${p.mode}`);
+  const adv = kind === 'invoice' ? await loadAdvance(body, cust, { exceptInvoice }) : null;
+  const input = prepareInput({ ...body, customer: cust }, rates, settings, user, adv);
   if (kind === 'quotation') input.payments = [];
-  for (const p of input.payments) if (!MODES_IN.includes(p.mode)) throw bad(`Payment mode galat: ${p.mode}`);
   const calc = computeBill(input);
+  const advance = checkAdvanceUse(adv, calc, input);
   if (user.role === 'staff') {
     const disc = calc.lines.reduce((s, l) => s + l.discount, 0);
     if (disc > settings.rules.staff_discount_limit) throw bad(`Staff ₹${settings.rules.staff_discount_limit / 100} se zyada discount nahi de sakta`, 403);
   }
   if (kind === 'invoice' && calc.total > settings.rules.pan_limit && !cust.pan) throw bad('₹2 lakh se bade bill par customer ka PAN zaroori hai');
   if (kind === 'invoice' && calc.udhaar > 0 && (!cust.name || !cust.mobile)) throw bad('Udhaar ke liye party ka naam aur mobile zaroori hai');
-  const data = { input: { lines: body.lines, oldLines: body.oldLines || [], customer: cust, note: body.note || '' }, calc, interState: input.interState };
-  return { settings, cust, calc, data };
+  const data = { input: { lines: body.lines, oldLines: body.oldLines || [], customer: cust, note: body.note || '', advance: advance.id ? { id: advance.id, amount: body.advance.amount } : null },
+    calc, advance: advance.id ? advance : null, interState: input.interState };
+  return { settings, cust, calc, data, advance };
+}
+// Inside the saving transaction: lock the advance and check again (another bill may have used it meanwhile).
+async function lockAdvance(c, body, cust, advance, invoiceId = 0) {
+  if (!advance?.id) return;
+  const a = await loadAdvance(body, cust, { exceptInvoice: invoiceId, conn: c, lock: true });
+  if (advance.amount > a.left || advance.fixedMg > a.left_mg) throw bad(`Advance ${a.number} abhi kisi aur bill mein lag gaya; dobara dekho`);
 }
 
 // 269ST: one person may not pay ₹2 lakh or more in cash in one day.
@@ -70,16 +113,19 @@ async function checkCash(c, calc, partyId, mobile, date, settings) {
 }
 
 // The money, khata and stock entries an invoice makes (the same for a new bill and an edited one).
-async function billEntries(c, { id, number, date, partyId, calc, dueDate, userId }) {
-  for (const p of calc.payments)
+async function billEntries(c, { id, number, date, partyId, calc, dueDate, userId, advance }) {
+  const real = calc.payments.filter(p => p.mode !== 'advance'), fromAdv = calc.paid - real.reduce((s, p) => s + p.amount, 0);
+  for (const p of real)
     await q('INSERT INTO payments (date, party_id, invoice_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
       [date, partyId, id, 'in', p.mode, p.amount, number, userId], c);
   if (partyId) {
     await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, debit, due_date, note, user_id) VALUES (?,?,?,?,?,?,?,?,?)',
       [date, partyId, 'bill', number, id, calc.payable, dueDate, 'Bill', userId], c);
-    if (calc.paid) await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, credit, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
-      [date, partyId, 'bill_paid', number, id, calc.paid, calc.payments.map(p => `${p.mode} ${p.amount / 100}`).join(', '), userId], c);
+    // Advance money is already a credit in the khata (when it was given), so only the bill's other money is written here.
+    if (calc.paid - fromAdv) await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, credit, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
+      [date, partyId, 'bill_paid', number, id, calc.paid - fromAdv, real.map(p => `${p.mode} ${p.amount / 100}`).join(', '), userId], c);
   }
+  if (advance?.id) await q('INSERT INTO advance_uses (advance_id, invoice_id, date, amount, fixed_mg) VALUES (?,?,?,?,?)', [advance.id, id, date, advance.amount, advance.fixedMg], c);
   for (const l of calc.lines) if (l.huid) // stock register: this piece is sold now
     await q(`UPDATE stock SET status='sold', invoice_id=? WHERE huid=? AND status IN ('in','approval')`, [id, String(l.huid).toUpperCase()], c);
 }
@@ -92,18 +138,19 @@ async function removeBillEntries(c, id) {
   await q(`DELETE FROM payments WHERE invoice_id=? AND id NOT IN
     (SELECT pid FROM (SELECT CAST(SUBSTRING(ref_no, 4) AS UNSIGNED) pid FROM ledger WHERE invoice_id=? AND ref_type='payment') later)`, [id, id], c);
   await q(`DELETE FROM ledger WHERE invoice_id=? AND ref_type IN ('bill','bill_paid')`, [id], c);
+  await q('DELETE FROM advance_uses WHERE invoice_id=?', [id], c);
   await q(`UPDATE stock SET status='in', invoice_id=NULL WHERE invoice_id=?`, [id], c);
 }
 
 // Save a bill or quotation: check the rules, take the next number, write invoice + payments + party khata + stock in ONE transaction.
 async function createBill(body, user, extra = {}) {
   const kind = body.kind === 'quotation' ? 'quotation' : 'invoice';
-  const { settings, cust, calc, data } = await checkBill(body, user, kind);
+  const { settings, cust, calc, data, advance } = await checkBill(body, user, kind);
   const date = todayIST();
   return tx(async c => {
     let partyId = null;
     if (cust.name && cust.mobile) partyId = await upsertParty(cust, c);
-    if (kind === 'invoice') await checkCash(c, calc, partyId, cust.mobile, date, settings);
+    if (kind === 'invoice') { await checkCash(c, calc, partyId, cust.mobile, date, settings); await lockAdvance(c, body, cust, advance); }
     const fy = fyLabel(date);
     const B = settings.bill, yearStyle = kind === 'invoice' && B.number_style === 'year';
     const number = yearStyle ? await nextNumber(c, '20' + fy.slice(0, 2), { pad: 3, start: B.invoice_start })
@@ -117,7 +164,7 @@ async function createBill(body, user, extra = {}) {
       calc.taxable, calc.cgst, calc.sgst, calc.igst, calc.roundOff, calc.total, calc.oldValue, calc.payable,
       kind === 'invoice' ? calc.udhaar : 0, kind === 'invoice' ? dueDate : null, validDays, extra.fromQuotation || null, JSON.stringify(data), user.id], c);
     const id = r.insertId;
-    if (kind === 'invoice') await billEntries(c, { id, number, date, partyId, calc, dueDate, userId: user.id });
+    if (kind === 'invoice') await billEntries(c, { id, number, date, partyId, calc, dueDate, userId: user.id, advance });
     await audit(user.id, kind === 'invoice' ? 'invoice_create' : 'quotation_create', kind, number, { total: calc.total, udhaar: calc.udhaar }, c);
     return { id, number };
   });
@@ -129,7 +176,7 @@ async function createBill(body, user, extra = {}) {
 r.put('/api/bills/:id', owner, h(async (req, res) => {
   const old = await one('SELECT kind FROM invoices WHERE id=?', [req.params.id]);
   if (!old) throw bad('Bill nahi mila', 404);
-  const { settings, cust, calc, data } = await checkBill(req.body, req.user, old.kind);
+  const { settings, cust, calc, data, advance } = await checkBill(req.body, req.user, old.kind, Number(req.params.id));
   const out = await tx(async c => {
     const b = await one('SELECT * FROM invoices WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!b || b.status !== 'active') throw bad('Sirf chalu bill / quotation badal sakte hain (cancel, wapsi ya invoice bani quotation nahi)');
@@ -139,13 +186,13 @@ r.put('/api/bills/:id', owner, h(async (req, res) => {
     if (isInv) await removeBillEntries(c, b.id);
     const partyId = cust.name && cust.mobile ? await upsertParty(cust, c) : null;
     if (later && partyId !== b.party_id) throw bad('Is bill par baad mein payment aa chuka hai, isliye party (mobile) nahi badal sakti');
-    if (isInv) await checkCash(c, calc, partyId, cust.mobile, date, settings);
+    if (isInv) { await checkCash(c, calc, partyId, cust.mobile, date, settings); await lockAdvance(c, req.body, cust, advance, b.id); }
     const dueDate = isInv && calc.udhaar > 0 ? (req.body.due_date || addDays(date, Number(settings.udhaar.due_days) || 30)) : null;
     await q(`UPDATE invoices SET party_id=?, customer_name=?, mobile=?, address=?, gstin=?, pan=?, state_code=?, taxable=?, cgst=?, sgst=?, igst=?,
       round_off=?, total=?, old_value=?, payable=?, udhaar=?, due_date=?, data=?, edited_at=NOW(), edited_by=? WHERE id=?`,
     [partyId, cust.name, cust.mobile, cust.address, cust.gstin, cust.pan, cust.state_code, calc.taxable, calc.cgst, calc.sgst, calc.igst,
       calc.roundOff, calc.total, calc.oldValue, calc.payable, isInv ? calc.udhaar : 0, dueDate, JSON.stringify(data), req.user.id, b.id], c);
-    if (isInv) await billEntries(c, { id: b.id, number: b.number, date, partyId, calc, dueDate, userId: req.user.id });
+    if (isInv) await billEntries(c, { id: b.id, number: b.number, date, partyId, calc, dueDate, userId: req.user.id, advance });
     await audit(req.user.id, 'bill_edit', b.kind, b.number, { before: { total: b.total, udhaar: b.udhaar, customer: b.customer_name, data: b.data }, after: { total: calc.total, udhaar: calc.udhaar, customer: cust.name } }, c);
     return { id: b.id, number: b.number };
   });
@@ -161,9 +208,11 @@ r.delete('/api/bills/:id', owner, h(async (req, res) => {
     if (!b) throw bad('Bill nahi mila', 404);
     if (b.status === 'returned') throw bad('Is bill ka credit note (wapsi) ban chuka hai, isliye delete nahi hoga');
     if (await laterPaid(c, b.id)) throw bad('Is bill par baad mein payment aaya hai. Pehle party khate se wo payment hatao.');
-    const copy = { bill: b, payments: await q('SELECT * FROM payments WHERE invoice_id=?', [b.id], c), ledger: await q('SELECT * FROM ledger WHERE invoice_id=?', [b.id], c) };
+    const copy = { bill: b, payments: await q('SELECT * FROM payments WHERE invoice_id=?', [b.id], c), ledger: await q('SELECT * FROM ledger WHERE invoice_id=?', [b.id], c),
+      advance_uses: await q('SELECT * FROM advance_uses WHERE invoice_id=?', [b.id], c) };
     await q('DELETE FROM payments WHERE invoice_id=?', [b.id], c);
     await q('DELETE FROM ledger WHERE invoice_id=?', [b.id], c);
+    await q('DELETE FROM advance_uses WHERE invoice_id=?', [b.id], c); // the advance is free again
     await q(`UPDATE stock SET status='in', invoice_id=NULL WHERE invoice_id=?`, [b.id], c);
     await q(`UPDATE invoices SET status='active', converted_to=NULL WHERE converted_to=?`, [b.id], c); // its quotation can be used again
     await q('DELETE FROM invoices WHERE id=?', [b.id], c);
@@ -190,6 +239,8 @@ r.get('/api/bills/:id', h(async (req, res) => {
   b.data = typeof b.data === 'string' ? JSON.parse(b.data) : b.data;
   const settings = await getSettings();
   const payments = await q('SELECT mode, amount, date FROM payments WHERE invoice_id=? AND cancelled=0 ORDER BY id', [b.id]);
+  for (const u of await q(`SELECT u.amount, u.date, u.fixed_mg, a.number, a.purity, a.rate FROM advance_uses u JOIN advances a ON a.id=u.advance_id WHERE u.invoice_id=? AND u.cancelled=0`, [b.id]))
+    payments.push({ mode: 'advance', amount: u.amount, date: u.date, number: u.number, fixed_mg: u.fixed_mg, purity: u.purity, rate: u.rate });
   let open = Number(b.udhaar);
   if (b.kind === 'invoice' && b.party_id) open = Number((await one(`SELECT ? - COALESCE(SUM(credit),0) o FROM ledger WHERE invoice_id=? AND ref_type='payment'`, [b.udhaar, b.id])).o);
   const qrAmount = b.kind === 'invoice' ? open : Number(b.payable);
@@ -211,9 +262,11 @@ r.post('/api/bills/:id/cancel', owner, h(async (req, res) => {
     if (later.n) throw bad('Is bill par baad mein payment aa chuka hai. Pehle us payment ko sambhalo.');
     await q(`UPDATE invoices SET status='cancelled', cancel_reason=?, cancelled_by=?, cancelled_at=NOW() WHERE id=?`, [reason, req.user.id, b.id], c);
     await q('UPDATE payments SET cancelled=1 WHERE invoice_id=?', [b.id], c);
+    const fromAdv = Number((await one('SELECT COALESCE(SUM(amount),0) s FROM advance_uses WHERE invoice_id=? AND cancelled=0', [b.id], c)).s);
+    await q('UPDATE advance_uses SET cancelled=1 WHERE invoice_id=?', [b.id], c); // the advance is free again
     if (b.party_id && b.kind === 'invoice') {
-      // Reverse, never delete: khata keeps the trail.
-      const paid = Number(b.payable) - Number(b.udhaar);
+      // Reverse, never delete: khata keeps the trail. Advance money goes back to the advance, not out of the khata.
+      const paid = Number(b.payable) - Number(b.udhaar) - fromAdv;
       await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, credit, debit, note, user_id) VALUES (?,?,?,?,?,?,?,?,?)',
         [todayIST(), b.party_id, 'cancel', b.number, b.id, b.payable, paid, 'Bill cancel: ' + reason, req.user.id], c);
     }

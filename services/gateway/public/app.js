@@ -404,7 +404,7 @@ async function billList(kind) {
   const draw = async (qs = '') => {
     const rows = await api(`/api/bills?kind=${kind}${qs}`);
     document.getElementById('list').innerHTML = table(['Number', 'Date', 'Customer', 'Mobile', 'Total', 'Udhaar', 'Staff', 'Status'], rows.map(b =>
-      `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.date)}</td><td>${esc(b.customer_name)}</td><td>${esc(b.mobile)}</td>
+      `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${dmy(b.date)}</td><td>${esc(b.customer_name)}</td><td>${esc(b.mobile)}</td>
       <td class="n">${M(b.total)}</td><td class="n">${Number(b.udhaar) ? M(b.udhaar) : ''}</td><td>${esc(b.staff)}</td><td>${b.status === 'active' ? '' : `<span class="tag">${esc(b.status)}</span>`}</td></tr>`), { num: [4, 5] });
   };
   main.innerHTML = top(kind === 'invoice' ? 'Bills' : 'Quotations', canWrite() ? `<a class="btn primary" href="#/new/${kind}">+ Naya</a>` : '') +
@@ -636,7 +636,7 @@ async function purchaseForm(edit = null) {
 async function purchaseList() {
   const rows = await api('/api/purchases');
   main.innerHTML = top('Kharid vouchers', canWrite() ? '<a class="btn primary" href="#/new/purchase">+ Naya voucher</a>' : '') + `<div class="card">${table(['Number', 'Date', 'Naam', 'Mobile', 'Total', ''],
-    rows.map(p => `<tr><td><a href="#/purchase/${p.id}">${esc(p.number)}</a></td><td>${esc(p.date)}</td><td>${esc(p.name)}</td><td>${esc(p.mobile)}</td><td class="n">${M(p.total)}</td><td>${p.status === 'cancelled' ? '<span class="tag">cancelled</span>' : ''}</td></tr>`), { num: [4] })}</div>`;
+    rows.map(p => `<tr><td><a href="#/purchase/${p.id}">${esc(p.number)}</a></td><td>${dmy(p.date)}</td><td>${esc(p.name)}</td><td>${esc(p.mobile)}</td><td class="n">${M(p.total)}</td><td>${p.status === 'cancelled' ? '<span class="tag">cancelled</span>' : ''}</td></tr>`), { num: [4] })}</div>`;
 }
 // One kharid voucher, printable.
 async function purchaseView(id) {
@@ -1136,7 +1136,7 @@ async function girvi() {
       <div><label for="gs">Haalat</label><select id="gs" name="status">${opt('', 'Sab')}${Object.entries(G_STATUS).map(([k, v]) => opt(k, v, qs.get('status') || '')).join('')}</select></div>
       <button class="btn" style="flex:0 0 auto">Dhoondo</button></form>
     <div class="card">${table(['No', 'Naam', 'Date', 'Saamaan', 'Net g', 'Mool', 'Byaaj %', 'Mahine', 'Byaaj', 'Jama', 'Aaj baaki', 'Haalat'], rows.map(g => `<tr>
-      <td><a href="#/girvi/${g.id}">${esc(g.old_no)}</a></td><td>${esc(g.name)}<div class="sub">${esc(g.mobile)}</div></td><td>${esc(g.date)}</td><td>${esc(g.item)}<div class="sub">${esc(g.metal)}</div></td>
+      <td><a href="#/girvi/${g.id}">${esc(g.old_no)}</a></td><td>${esc(g.name)}<div class="sub">${esc(g.mobile)}</div></td><td>${dmy(g.date)}</td><td>${esc(g.item)}<div class="sub">${esc(g.metal)}</div></td>
       <td class="n">${W(g.net_mg)}</td><td class="n">${M(g.principal)}</td><td class="n">${(g.rate_bp / 100).toFixed(2)}</td><td class="n">${g.months}</td><td class="n">${M(g.interest)}</td><td class="n">${M(g.paid)}</td>
       <td class="n"><b>${g.status === 'chalu' ? M(g.due) : '—'}</b></td><td><span class="tag ${g.status === 'chalu' ? 'ok' : ''}">${G_STATUS[g.status]}</span>${g.old ? ' <span class="tag bad">Purani</span>' : ''}
         ${g.status === 'chalu' ? waBtn(g.mobile, fill(S.girvi.reminder, { name: g.name, no: g.old_no, item: g.item, due: M(g.due), interest: M(g.interest), shop: S.shop.name })) : ''}</td></tr>`),
@@ -1164,7 +1164,7 @@ async function girviView(id) {
         ${isOwner() ? '<div><label for="rw">Maafi ₹ (owner)</label><input id="rw" name="waive" inputmode="decimal" value="0"></div>' : ''}</div>
         <p id="rmsg"></p><button class="btn primary">Saamaan wapas do · chhuda</button>
         ${isOwner() ? ' <button type="button" class="btn danger" id="gn">Neelam</button>' : ''}</form></div>` : ''}
-    <article class="doc inv">${docHeader(s, 'Girvi Statement', '', [['Girvi No.', esc(g.old_no)], ['Date', esc(g.date)], ['Haalat', G_STATUS[g.status] + (g.released_on ? ' · ' + esc(g.released_on) : '')], ['Aaj', esc(today())]])}
+    <article class="doc inv">${docHeader(s, 'Girvi Statement', '', [['Girvi No.', esc(g.old_no)], ['Date', dmy(g.date)], ['Haalat', G_STATUS[g.status] + (g.released_on ? ' · ' + esc(g.released_on) : '')], ['Aaj', esc(today())]])}
       <div class="box cols bill-to"><div><span class="lbl">Girvi rakhne wala</span><div class="cust">${esc(g.name)}</div><div>${[g.mobile && 'Mobile: ' + esc(g.mobile), esc(g.address)].filter(Boolean).join(' · ')}</div></div>
         <div>Saamaan: <b>${esc(g.item)}</b><br>Metal: ${esc(g.metal)}<br>Weight: ${W(g.gross_mg)} g gross · ${W(g.net_mg)} g net</div></div>
       <div class="box" style="padding:10px">
@@ -1174,7 +1174,7 @@ async function girviView(id) {
         <tr><td>Ab tak jama</td><td class="n">− ${M(g.paid)}</td></tr>
         <tr class="big"><td>${chalu ? 'Aaj chhudane par' : 'Baaki'}</td><td class="n">₹ ${M(chalu ? g.due : 0)}</td></tr></tbody></table></div>
       <div class="sec">Len-den</div>
-      ${table(['Date', 'Kya', 'Mode', 'Amount', 'Note', 'Kisne'], payments.map(p => `<tr><td>${esc(p.date)}</td><td>${esc(p.kind)}</td><td>${esc(MODE_NAME[p.mode] || '')}</td><td class="n">${M(p.amount)}</td><td>${esc(p.note)}</td><td>${esc(p.user)}</td></tr>`),
+      ${table(['Date', 'Kya', 'Mode', 'Amount', 'Note', 'Kisne'], payments.map(p => `<tr><td>${dmy(p.date)}</td><td>${esc(p.kind)}</td><td>${esc(MODE_NAME[p.mode] || '')}</td><td class="n">${M(p.amount)}</td><td>${esc(p.note)}</td><td>${esc(p.user)}</td></tr>`),
         { num: [3], empty: Number(g.paid) ? 'Import se pehle ka jama upar "Ab tak jama" mein hai.' : 'Abhi koi len-den nahi' })}
       ${g.note ? `<p><b>Note:</b> ${esc(g.note)}</p>` : ''}
       <div class="box cols bottom two"><div>Girvi rakhne wale ka sign<div class="signspace"></div></div><div class="signbox">For: ${esc(s.shop.name)}<div class="signspace"></div><b>Authorized Signatory</b></div></div></article>`;
@@ -1285,7 +1285,7 @@ async function stockView() {
       ${table(['HUID', 'Saamaan', 'Purity', 'Gross g', 'Net g', status === 'sold' ? 'Bill' : status === 'approval' ? 'Kiske paas' : 'Kab aaya', ''], rows.map(x => `<tr><td>${esc(x.huid || '—')}</td><td>${esc(x.item)}${x.pcs > 1 ? ` · ${x.pcs} pcs` : ''}</td>
         <td>${x.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(x.purity)}</td><td class="n">${W(x.gross_mg)}</td><td class="n">${W(x.net_mg)}</td>
         <td>${x.invoice_id ? `<a href="#/bill/${x.invoice_id}">${esc(x.bill_no)}</a>` : x.status === 'approval'
-          ? `${esc(x.approval_name)}<div class="sub">${esc(x.approval_mobile)} · ${days(x.approval_date)} din se</div>` : esc(String(x.created_at).slice(0, 10))}</td>
+          ? `${esc(x.approval_name)}<div class="sub">${esc(x.approval_mobile)} · ${days(x.approval_date)} din se</div>` : dmy(x.created_at)}</td>
         <td><div class="toolbar">${x.status === 'in' ? `<a class="btn small" href="#/labels/${x.id}">Label</a>${canWrite() ? `<button class="btn small" data-appr="${x.id}">Approval</button>` : ''}${isOwner() ? `<button class="btn small danger" data-out="${x.id}">Bahar</button>` : ''}` : ''}
           ${isOwner() && ['in', 'approval'].includes(x.status) ? `<button class="btn small" data-sedit="${x.id}">Badlo</button>` : ''}${isOwner() && x.status !== 'sold' ? `<button class="btn small danger" data-sdel="${x.id}">Delete</button>` : ''}
           ${x.status === 'approval' ? `${canWrite() ? `<button class="btn small primary" data-back="${x.id}">Wapas aaya</button>` : ''}${waBtn(x.approval_mobile, `Namaste ${x.approval_name} ji, ${S.shop.name} se approval par liya ${x.item} (${W(x.net_mg)} g) ${days(x.approval_date)} din se aapke paas hai. Pasand aaye to bill banwa lein, warna wapas kar dein. Dhanyavaad!`, 'Yaad dilao')}` : ''}</div></td></tr>`),

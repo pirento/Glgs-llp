@@ -418,6 +418,7 @@ r.put('/api/advances/:id', owner, h(async (req, res) => {
     if (!a) throw bad('Advance nahi mila', 404);
     if (a.refund_date) throw bad('Wapas ho chuka advance nahi badlega');
     const note = String(req.body.note || '').trim().slice(0, 250), valid = req.body.valid_till || null;
+    if (valid && !/^\d{4}-\d{2}-\d{2}$/.test(valid)) throw bad('Kab tak ki tareekh galat hai');
     if (a.used || a.used_mg) { // only the note and the date-limit
       await q('UPDATE advances SET note=?, valid_till=?, edited_at=NOW(), edited_by=? WHERE id=?', [note, valid, req.user.id, a.id], c);
     } else {

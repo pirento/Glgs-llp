@@ -8,7 +8,12 @@ const W = mg => fmtWt(Number(mg || 0));
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 const MODES = ['cash', 'upi', 'card', 'bank', 'cheque'];
 const MODE_NAME = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank/NEFT', cheque: 'Cheque' };
-let ME = null;
+let ME = null, S = null; // logged-in user, shop settings (for WhatsApp messages)
+// WhatsApp: opens the chat with the message filled in (no API, no cost). The person presses Send.
+const fill = (t, v) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
+const waLink = (mobile, text) => `https://wa.me/${/^\d{10}$/.test(mobile || '') ? '91' + mobile : ''}?text=${encodeURIComponent(text)}`;
+const waBtn = (mobile, text, label = 'WhatsApp') => mobile ? `<a class="btn wa small" target="_blank" rel="noopener" href="${esc(waLink(mobile, text))}">${label}</a>` : '';
+const udhaarMsg = (name, paise) => fill(S.udhaar.reminder, { name, amount: M(paise), shop: S.shop.name, upi: S.upi.id || '' });
 
 async function api(url, opts = {}) {
   const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await token() }, body: opts.body && JSON.stringify(opts.body) });
@@ -46,12 +51,13 @@ const routes = [
   [/^\/$/, dashboard], [/^\/rates$/, rates], [/^\/new\/(invoice|quotation)$/, billForm], [/^\/new\/purchase$/, purchaseForm],
   [/^\/bills\/(invoice|quotation)$/, billList], [/^\/bill\/(\d+)$/, billView], [/^\/purchases$/, purchaseList], [/^\/purchase\/(\d+)$/, purchaseView],
   [/^\/parties$/, parties], [/^\/party\/(\d+)$/, partyView], [/^\/udhaar$/, udhaar], [/^\/girvi$/, girvi], [/^\/girvi\/(\d+)$/, girviView], [/^\/reports$/, reports],
-  [/^\/import$/, importView], [/^\/settings$/, settings], [/^\/users$/, users], [/^\/audit$/, auditView], [/^\/ai$/, aiView],
+  [/^\/stock$/, stockView], [/^\/import$/, importView], [/^\/settings$/, settings], [/^\/users$/, users], [/^\/audit$/, auditView], [/^\/ai$/, aiView],
 ];
 async function route() {
   const path = location.hash.slice(1) || '/';
   document.body.classList.remove('thermal');
   main.oninput = main.onchange = main.onclick = null;
+  document.querySelector('.side').classList.remove('open');
   document.querySelectorAll('a.nav').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + path || (path.startsWith('/girvi/') && a.getAttribute('href') === '#/girvi')));
   for (const [re, fn] of routes) {
     const m = path.match(re);
@@ -181,7 +187,7 @@ async function billForm(kind) {
   function render() {
     const c = st.customer;
     main.innerHTML = top(kind === 'invoice' ? 'Naya bill (tax invoice)' : 'Nayi quotation') + `
-    <div id="bf" class="grid" style="grid-template-columns:minmax(0,1fr) 300px;align-items:start">
+    <div id="bf" class="grid bill-grid">
       <div>
         <div class="card"><h2>Customer</h2><div class="grid g3">
           <div><label for="c-mobile">Mobile</label><input id="c-mobile" data-p="customer.mobile" value="${esc(c.mobile)}" inputmode="numeric" maxlength="10"></div>
@@ -202,7 +208,7 @@ async function billForm(kind) {
           <button type="button" class="btn small" data-act="add-pay">+ Mode</button>
           <div class="row" style="margin-top:10px"><div><label for="due">Udhaar ki due date (khaali = settings wale din)</label><input id="due" type="date" data-p="due_date" value="${esc(st.due_date)}"></div></div></div>` : ''}
       </div>
-      <div class="card" style="position:sticky;top:16px"><h2>Hisaab</h2><div id="sum"><p style="color:var(--muted)">Weight bharo…</p></div>
+      <div class="card sumcard"><h2>Hisaab</h2><div id="sum"><p style="color:var(--muted)">Weight bharo…</p></div>
         <p class="err" id="ferr" role="alert"></p>
         <button class="btn primary" id="save" style="width:100%">${kind === 'invoice' ? 'Save aur print' : 'Quotation save karo'}</button></div>
     </div>`;
@@ -236,6 +242,14 @@ async function billForm(kind) {
     schedule();
   };
   main.onchange = async e => {
+    const hp = e.target.dataset.p;
+    if (hp && /^lines\.\d+\.huid$/.test(hp) && /^[A-Za-z0-9]{6}$/.test(e.target.value)) { // fill the line from the stock register
+      const it = await api('/api/stock/huid/' + e.target.value).catch(x => { document.getElementById('ferr').textContent = x.message; return null; });
+      if (!it) return;
+      const i = Number(hp.split('.')[1]);
+      Object.assign(st.lines[i], { metal: it.metal, purity: it.purity, desc: st.lines[i].desc || it.item, gross: W(it.gross_mg), less: it.less_mg ? W(it.less_mg) : '', pcs: it.pcs, huid: it.huid });
+      render(); return;
+    }
     if (e.target.id !== 'c-mobile' || !/^\d{10}$/.test(e.target.value)) return;
     const ps = await api('/api/parties?q=' + e.target.value).catch(() => []);
     const p = ps.find(x => x.mobile === e.target.value);
@@ -292,7 +306,7 @@ const lines2list = t => String(t || '').split('\n').map(x => x.trim()).filter(Bo
 const COPIES = ['Original for recipient', 'Duplicate', 'Office copy'];
 
 async function billView(id) {
-  const { bill: b, payments, open, qr, words, settings: s } = await api('/api/bills/' + id);
+  const { bill: b, payments, open, qr, words, settings: s, creditNote: cn } = await api('/api/bills/' + id);
   const c = b.data.calc, isInv = b.kind === 'invoice', L = c.lines;
   const copy = isInv ? (sessionStorage.getItem('copy') || COPIES[0]) : '';
   const sum = k => L.reduce((x, l) => x + Number(l[k] || 0), 0);
@@ -320,13 +334,18 @@ async function billView(id) {
       <td class="n">${W(c.oldLines.reduce((x, o) => x + o.fine_mg, 0))}</td><td></td><td class="n">${M(b.old_value)}</td></tr></tbody></table></div>` : '';
   const r = (k, v, cls = '') => `<tr class="${cls}"><td>${k}</td><td class="n">${v}</td></tr>`;
   const terms = lines2list(s.bill.terms), assurance = lines2list(s.bill.assurance);
-  const stamp = b.status === 'cancelled' ? `<div class="stamp">CANCELLED</div>` : b.status === 'converted' ? `<div class="stamp soft">INVOICE BAN CHUKA</div>` : '';
+  const stamp = b.status === 'cancelled' ? `<div class="stamp">CANCELLED</div>` : b.status === 'converted' ? `<div class="stamp soft">INVOICE BAN CHUKA</div>`
+    : b.status === 'returned' ? `<div class="stamp soft">WAPSI · ${esc(cn?.number || '')}</div>` : '';
+  const waText = fill(s.bill.whatsapp, { name: b.customer_name || '', shop: s.shop.name, number: b.number, date: b.date.split('-').reverse().join('-'),
+    total: M(b.total), paid: M(Number(b.payable) - open), balance: M(isInv ? open : b.payable), upi: s.upi.id || '' });
+  const sameDay = b.date === today();
 
   main.innerHTML = top(isInv ? 'Bill ' + b.number : 'Quotation ' + b.number, `
       ${isInv ? `<label class="sr" for="copy">Copy</label><select id="copy" style="width:auto">${COPIES.map(x => opt(x, x, copy)).join('')}</select>` : ''}
       <button class="btn dark" onclick="print()">Print / PDF</button>
       <button class="btn" id="thermal">80mm thermal</button>
-      ${isInv && b.status === 'active' && isOwner() ? '<button class="btn danger" id="cancel">Cancel</button>' : ''}
+      ${waBtn(b.mobile, waText)}
+      ${isInv && b.status === 'active' && isOwner() ? (sameDay ? '<button class="btn danger" id="cancel">Cancel</button>' : '') + '<button class="btn danger" id="return">Wapsi (credit note)</button>' : ''}
       ${!isInv && b.status === 'active' && canWrite() ? '<button class="btn primary" id="convert">Invoice banao</button>' : ''}`) + `
     <div id="extra" class="noprint"></div>
     <article class="doc inv">${stamp}
@@ -363,7 +382,15 @@ async function billView(id) {
     </article>
     ${assurance.length ? `<article class="doc inv page2">
       ${docHeader(s, 'Hamara Bharosa', '', [['Invoice No.', esc(b.number)], ['Date', esc(b.date.split('-').reverse().join('-'))]])}
-      <div class="box" style="padding:10px 14px"><ul class="terms big">${assurance.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div></article>` : ''}`;
+      <div class="box" style="padding:10px 14px"><ul class="terms big">${assurance.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div></article>` : ''}
+    ${cn ? `<article class="doc inv page2">
+      ${docHeader(s, 'Credit Note', 'Sales return', [['Credit note No.', esc(cn.number)], ['Date', esc(cn.date.split('-').reverse().join('-'))], ['Original invoice', esc(b.number)], ['Invoice date', esc(b.date.split('-').reverse().join('-'))]])}
+      <div class="box cols bill-to"><div><span class="lbl">Customer</span><div class="cust">${esc(b.customer_name || 'Cash customer')}</div><div>${esc(b.mobile)}</div></div>
+        <div>${b.gstin ? 'GSTIN: <b>' + esc(b.gstin) + '</b><br>' : ''}Kaaran: ${esc(cn.reason)}</div></div>
+      <div class="box cols sum"><div><span class="lbl">Wapas</span><p>Poora bill ${esc(b.number)} wapas liya gaya. Gehne stock mein wapas.</p></div>
+        <div class="amounts"><table><tbody>${r('Taxable value', M(cn.taxable))}${Number(cn.igst) ? r(`IGST ${gstPct}%`, M(cn.igst)) : r(`CGST ${gstPct / 2}%`, M(cn.cgst)) + r(`SGST ${gstPct / 2}%`, M(cn.sgst))}
+          ${r('Credit note total', '₹ ' + M(cn.total), 'big')}${r('Customer ko wapas diya', M(cn.refund), 'mid')}${Number(cn.total) - Number(cn.refund) > 0 && b.party_id ? r('Khate mein jama (dukaan ko dena)', M(Number(cn.total) - Number(cn.refund))) : ''}</tbody></table></div></div>
+      <div class="box cols bottom two"><div>Customer signature<div class="signspace"></div></div><div class="signbox">For: ${esc(s.shop.name)}<div class="signspace"></div><b>Authorized Signatory</b></div></div></article>` : ''}`;
   document.getElementById('thermal').onclick = () => document.body.classList.toggle('thermal');
   const cp = document.getElementById('copy');
   if (cp) cp.onchange = e => { sessionStorage.setItem('copy', e.target.value); document.querySelector('.inv .copy').textContent = e.target.value; };
@@ -372,6 +399,22 @@ async function billView(id) {
   if (cb) cb.onclick = () => {
     ex.innerHTML = `<form class="card row" id="cf"><div><label for="cr">Cancel ka kaaran</label><input id="cr" name="reason" required></div><button class="btn danger" style="flex:0 0 auto">Pakka cancel</button><span class="err" id="cerr"></span></form>`;
     document.getElementById('cf').onsubmit = async e => { e.preventDefault(); try { await post(`/api/bills/${id}/cancel`, form(e.target)); route(); } catch (x) { document.getElementById('cerr').textContent = x.message; } };
+  };
+  const rb = document.getElementById('return');
+  if (rb) rb.onclick = () => {
+    const given = Number(b.payable) - open + Number(b.old_value);
+    ex.innerHTML = `<form class="card" id="rtf"><h2>Bill wapsi (credit note)</h2>
+      <p>Poora bill wapas hoga: GST credit note banega, gehne stock mein wapas, udhaar khatam. Customer ne is bill par kul <b>₹${M(given)}</b> diya hai${Number(b.old_value) ? ' (purana gold milakar)' : ''}.</p>
+      <div class="row"><div><label for="rtr">Kaaran</label><input id="rtr" name="reason" required></div>
+      ${['cash', 'upi', 'bank'].map(m => `<div><label for="rt-${m}">${MODE_NAME[m]} wapas ₹</label><input id="rt-${m}" name="${m}" inputmode="decimal"></div>`).join('')}</div>
+      <p class="muted">${b.party_id ? 'Jo wapas nahi diya, wo party ke khate mein "dukaan ko dena" rahega.' : 'Is bill mein party nahi hai, isliye poora paisa wapas dena hoga.'}</p>
+      <button class="btn danger">Pakka wapsi</button> <span class="err" id="rterr"></span></form>`;
+    document.getElementById('rtf').onsubmit = async e => {
+      e.preventDefault(); const f = form(e.target);
+      if (!confirm('Bill ki wapsi pakki karni hai? Ye ulta nahi hota.')) return;
+      try { await post(`/api/bills/${id}/return`, { reason: f.reason, payments: ['cash', 'upi', 'bank'].filter(m => f[m]).map(m => ({ mode: m, amount: f[m] })) }); route(); }
+      catch (x) { document.getElementById('rterr').textContent = x.message; }
+    };
   };
   const cv = document.getElementById('convert');
   if (cv) cv.onclick = () => {
@@ -486,23 +529,22 @@ async function parties() {
 }
 async function partyView(id) {
   const d = await api('/api/parties/' + id), p = d.party;
-  main.innerHTML = top(p.name, '<button class="btn dark" onclick="print()">Statement print / PDF</button>') + `
+  main.innerHTML = top(p.name, (d.balance > 0 ? waBtn(p.mobile, udhaarMsg(p.name, d.balance), 'WhatsApp yaad dilao') : '') + '<button class="btn dark" onclick="print()">Statement print / PDF</button>') + `
     ${canWrite() ? `<form class="card noprint" id="pay"><h2>Payment entry</h2><div class="row">
       <div><label for="pd">Kaunsa</label><select id="pd" name="direction">${opt('in', 'Party ne diya (jama)')}${opt('out', 'Dukaan ne diya')}</select></div>
       <div><label for="pamt">Amount ₹</label><input id="pamt" name="amount" required inputmode="decimal"></div>
       <div><label for="pmode">Mode</label><select id="pmode" name="mode">${MODES.map(m => opt(m, MODE_NAME[m])).join('')}</select></div>
       <div><label for="pinv">Kis bill ke against</label><select id="pinv" name="invoice_id">${opt('', 'Kul baaki par')}${d.openBills.map(b => opt(b.id, `${b.number} · baaki ₹${M(b.open_amount)}`)).join('')}</select></div>
       <div><label for="pnote">Note</label><input id="pnote" name="note"></div><button class="btn primary" style="flex:0 0 auto">Save</button></div><p id="paym"></p></form>` : ''}
-    <div class="doc">
-      <div class="hdr"><div><h1>${esc(p.name)}</h1>${esc(p.mobile)} · ${esc(p.address)} ${p.gstin ? '· GSTIN ' + esc(p.gstin) : ''}</div>
-        <div style="text-align:right"><div>Party statement · ${today()}</div><h1 style="font-size:20px">${d.balance >= 0 ? 'Baaki' : 'Dukaan ko dena'}: ₹${M(Math.abs(d.balance))}</h1>
-        ${d.aging.overdue ? '<span class="tag bad">Overdue</span>' : ''}</div></div>
-      <p>Kitna purana: ${Object.entries(d.aging.buckets).map(([k, v]) => `${k} din ₹${M(v)}`).join(' · ')}</p>
+    <div class="doc inv">${docHeader(S, 'Party Statement', '', [['Date', esc(today().split('-').reverse().join('-'))], [d.balance >= 0 ? 'Baaki (lena)' : 'Dukaan ko dena', '₹ ' + M(Math.abs(d.balance))]])}
+      <div class="box cols bill-to"><div><span class="lbl">Party</span><div class="cust">${esc(p.name)}</div><div>${[esc(p.mobile), esc(p.address), p.gstin && 'GSTIN ' + esc(p.gstin)].filter(Boolean).join(' · ')}</div></div>
+        <div>${d.aging.overdue ? '<span class="tag bad">Overdue</span><br>' : ''}Kitna purana: ${Object.entries(d.aging.buckets).filter(([, v]) => v).map(([k, v]) => `${k} din ₹${M(v)}`).join(' · ') || '—'}</div></div>
+      <div class="box" style="padding:8px 12px">
       ${d.openBills.length ? `<div class="sec">Khule bill</div>${table(['Bill', 'Date', 'Due', 'Udhaar', 'Abhi baaki'], d.openBills.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.date)}</td><td>${esc(b.due_date || '')}${b.due_date && b.due_date < today() ? ' <span class="tag bad">Overdue</span>' : ''}</td><td class="n">${M(b.udhaar)}</td><td class="n">${M(b.open_amount)}</td></tr>`), { num: [3, 4] })}` : ''}
       <div class="sec">Khata</div>
       ${table(['Date', 'Type', 'Ref', 'Note', 'Debit (lena)', 'Credit (jama)', 'Balance'], d.ledger.map(l => `<tr><td>${esc(l.date)}</td><td>${esc(l.ref_type)}</td>
         <td>${l.invoice_id ? `<a href="#/bill/${l.invoice_id}">${esc(l.ref_no)}</a>` : esc(l.ref_no)}</td><td>${esc(l.note)}</td><td class="n">${Number(l.debit) ? M(l.debit) : ''}</td>
-        <td class="n">${Number(l.credit) ? M(l.credit) : ''}</td><td class="n">${M(l.balance)}</td></tr>`), { num: [4, 5, 6] })}</div>`;
+        <td class="n">${Number(l.credit) ? M(l.credit) : ''}</td><td class="n">${M(l.balance)}</td></tr>`), { num: [4, 5, 6] })}</div></div>`;
   const pay = document.getElementById('pay');
   if (pay) pay.onsubmit = async e => {
     e.preventDefault(); const f = form(pay);
@@ -516,7 +558,8 @@ async function udhaar() {
   const rows = (await api('/api/udhaar')).filter(u => u.balance > 0);
   main.innerHTML = top('Udhaar list', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button>') + `<div class="card">${table(['Party', 'Mobile', 'Baaki', '0-30', '31-60', '61-90', '90+', 'Din', ''],
     rows.map(u => `<tr><td><a href="#/party/${u.id}">${esc(u.name)}</a></td><td>${esc(u.mobile)}</td><td class="n"><b>${M(u.balance)}</b></td>${['0-30', '31-60', '61-90', '90+'].map(k => `<td class="n">${u.buckets[k] ? M(u.buckets[k]) : ''}</td>`).join('')}
-      <td class="n">${u.oldestDays ?? ''}</td><td>${u.overdue ? '<span class="tag bad">Overdue</span>' : ''}</td></tr>`), { num: [2, 3, 4, 5, 6, 7], empty: 'Kisi ka udhaar baaki nahi' })}</div>`;
+      <td class="n">${u.oldestDays ?? ''}</td><td>${u.overdue ? '<span class="tag bad">Overdue</span> ' : ''}${waBtn(u.mobile, udhaarMsg(u.name, u.balance))}</td></tr>`), { num: [2, 3, 4, 5, 6, 7], empty: 'Kisi ka udhaar baaki nahi' })}
+    <p class="muted" style="margin:10px 0 0">Kul ${rows.length} party · ₹${M(rows.reduce((x, u) => x + u.balance, 0))} baaki. WhatsApp dabane par message bhara hua khulega, aapko sirf Send dabana hai.</p></div>`;
 }
 const G_STATUS = { chalu: 'Chalu', chhuda: 'Chhuda', neelam: 'Neelam' };
 async function girvi() {
@@ -537,7 +580,8 @@ async function girvi() {
     <div class="card">${table(['No', 'Naam', 'Date', 'Saamaan', 'Net g', 'Mool', 'Byaaj %', 'Mahine', 'Byaaj', 'Jama', 'Aaj baaki', 'Haalat'], rows.map(g => `<tr>
       <td><a href="#/girvi/${g.id}">${esc(g.old_no)}</a></td><td>${esc(g.name)}<div class="sub">${esc(g.mobile)}</div></td><td>${esc(g.date)}</td><td>${esc(g.item)}<div class="sub">${esc(g.metal)}</div></td>
       <td class="n">${W(g.net_mg)}</td><td class="n">${M(g.principal)}</td><td class="n">${(g.rate_bp / 100).toFixed(2)}</td><td class="n">${g.months}</td><td class="n">${M(g.interest)}</td><td class="n">${M(g.paid)}</td>
-      <td class="n"><b>${g.status === 'chalu' ? M(g.due) : '—'}</b></td><td><span class="tag ${g.status === 'chalu' ? 'ok' : ''}">${G_STATUS[g.status]}</span>${g.old ? ' <span class="tag bad">Purani</span>' : ''}</td></tr>`),
+      <td class="n"><b>${g.status === 'chalu' ? M(g.due) : '—'}</b></td><td><span class="tag ${g.status === 'chalu' ? 'ok' : ''}">${G_STATUS[g.status]}</span>${g.old ? ' <span class="tag bad">Purani</span>' : ''}
+        ${g.status === 'chalu' ? waBtn(g.mobile, fill(S.girvi.reminder, { name: g.name, no: g.old_no, item: g.item, due: M(g.due), interest: M(g.interest), shop: S.shop.name })) : ''}</td></tr>`),
     { num: [4, 5, 6, 7, 8, 9, 10], empty: 'Koi girvi nahi mili. Purana record Import se laao.' })}
     <p class="muted" style="margin:10px 0 0">Naya girvi dena is software mein nahi hai (licence chahiye). Byaaj ka tareeka Settings → Girvi mein.</p></div>`;
   document.getElementById('gf').onsubmit = e => { e.preventDefault(); sessionStorage.setItem('gq', new URLSearchParams(form(e.target))); route(); };
@@ -548,7 +592,8 @@ async function girviView(id) {
   const chalu = g.status === 'chalu';
   const method = { month: 'har shuru hua mahina', day: 'din ke hisaab se', compound: 'saal par byaaj judta hai (chakravriddhi)' }[s.girvi.method] || s.girvi.method;
   const kv = rows => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>`;
-  main.innerHTML = top('Girvi ' + g.old_no, '<button class="btn dark" onclick="print()">Receipt print</button><a class="btn" href="#/girvi">← Sab girvi</a>') + `
+  const gMsg = fill(s.girvi.reminder, { name: g.name, no: g.old_no, item: g.item, due: M(g.due), interest: M(g.interest), shop: s.shop.name });
+  main.innerHTML = top('Girvi ' + g.old_no, (chalu ? waBtn(g.mobile, gMsg) : '') + '<button class="btn dark" onclick="print()">Receipt print</button><a class="btn" href="#/girvi">← Sab girvi</a>') + `
     ${chalu && canWrite() ? `<div class="grid g2 noprint" style="align-items:start">
       <form class="card" id="gj"><h2>Jama (byaaj / thoda mool)</h2><div class="row">
         <div><label for="ja">Amount ₹</label><input id="ja" name="amount" inputmode="decimal" required></div>
@@ -591,7 +636,7 @@ async function girviView(id) {
 
 // ---------------- reports ----------------
 const REPORTS = { daybook: 'Day book', cashbook: 'Cash book / bank book', sales: 'Sale (gold/chandi)', oldgold: 'Purana gold/chandi', udhaar: 'Udhaar',
-  gst: 'GST (GSTR-1 / 3B)', quotations: 'Quotation', cancelled: 'Cancel bills', staff: 'Staff-wise sale', girvi: 'Girvi' };
+  gst: 'GST (GSTR-1 / 3B)', quotations: 'Quotation', cancelled: 'Cancel bills', staff: 'Staff-wise sale', girvi: 'Girvi', stock: 'Stock (dukaan mein)' };
 async function reports() {
   const t = today(), first = t.slice(0, 8) + '01';
   main.innerHTML = top('Reports') + `<form id="rf" class="card row noprint"><div><label for="rn">Report</label><select id="rn" name="name">${Object.entries(REPORTS).map(([k, v]) => opt(k, v)).join('')}</select></div>
@@ -608,6 +653,46 @@ async function reports() {
   };
   rf.onsubmit = e => { e.preventDefault(); run().catch(x => { document.getElementById('rout').innerHTML = `<p class="err">${esc(x.message)}</p>`; }); };
   await run();
+}
+
+// ---------------- stock register ----------------
+async function stockView() {
+  const qs = new URLSearchParams(sessionStorage.getItem('sq') || 'status=in');
+  const { rows, summary } = await api('/api/stock?' + qs);
+  const ST = { in: 'Dukaan mein', sold: 'Bik gaya', out: 'Bahar (galaya / karigar)' };
+  main.innerHTML = top('Stock register', '<button class="btn" data-dl="/api/reports/stock?format=csv">Excel</button>') + `
+    <div class="grid g4" style="margin-bottom:16px">${summary.length ? summary.map(x => `<div class="kpi"><span>${x.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(x.purity)} · ${x.pcs} pcs</span><b>${W(x.net_mg)} g</b><small>gross ${W(x.gross_mg)} g</small></div>`).join('')
+      : '<div class="kpi"><span>Stock mein</span><b>0 g</b><small>Neeche se saamaan jodo</small></div>'}</div>
+    <div class="grid g2" style="align-items:start">
+      ${canWrite() ? `<form class="card" id="stf"><h2>Naya saamaan jodo</h2><div class="grid g2">
+        <div><label for="sth">HUID (6 akshar, ho to)</label><input id="sth" name="huid" maxlength="6" autocomplete="off"></div>
+        <div><label for="sti">Saamaan</label><input id="sti" name="item" required placeholder="Haar, jhumka…"></div>
+        <div><label for="stm">Metal</label><select id="stm" name="metal">${opt('gold', 'Gold')}${opt('silver', 'Chandi')}</select></div>
+        <div><label for="stp">Purity</label><select id="stp" name="purity">${GOLD_PURITIES.map(p => opt(p, p, '22K')).join('')}</select></div>
+        <div><label for="stg">Gross wt (g)</label><input id="stg" name="gross" inputmode="decimal" required></div>
+        <div><label for="stl">Stone/less wt (g)</label><input id="stl" name="less" inputmode="decimal"></div>
+        <div><label for="stc">Pcs</label><input id="stc" name="pcs" inputmode="numeric" value="1"></div>
+        <div><label for="stn">Note</label><input id="stn" name="note"></div></div>
+        <p id="stmsg"></p><button class="btn primary">Stock mein jodo</button>
+        <p class="muted">Bill banate waqt HUID daalte hi gehne ki details apne aap bhar jayengi aur bill save hote hi ye "bik gaya" ho jayega.</p></form>` : ''}
+      <div class="card"><form id="sqf" class="row"><div><label for="sqq">Dhoondo (HUID, saamaan, purity)</label><input id="sqq" name="q" value="${esc(qs.get('q') || '')}"></div>
+        <div><label for="sqs">Haalat</label><select id="sqs" name="status">${Object.entries(ST).map(([k, v]) => opt(k, v, qs.get('status'))).join('')}</select></div>
+        <button class="btn" style="flex:0 0 auto">Dhoondo</button></form>
+        ${table(['HUID', 'Saamaan', 'Purity', 'Gross', 'Net', qs.get('status') === 'sold' ? 'Bill' : 'Kab', ''], rows.map(x => `<tr><td>${esc(x.huid || '—')}</td><td>${esc(x.item)}${x.pcs > 1 ? ` · ${x.pcs} pcs` : ''}</td>
+          <td>${x.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(x.purity)}</td><td class="n">${W(x.gross_mg)}</td><td class="n">${W(x.net_mg)}</td>
+          <td>${x.invoice_id ? `<a href="#/bill/${x.invoice_id}">${esc(x.bill_no)}</a>` : esc(String(x.created_at).slice(0, 10))}</td>
+          <td>${x.status === 'in' && isOwner() ? `<button class="btn small danger" data-out="${x.id}">Bahar</button>` : ''}</td></tr>`), { num: [3, 4], empty: 'Kuch nahi mila' })}</div></div>`;
+  document.getElementById('sqf').onsubmit = e => { e.preventDefault(); sessionStorage.setItem('sq', new URLSearchParams(form(e.target))); route(); };
+  const stf = document.getElementById('stf');
+  if (stf) {
+    stf.metal.onchange = () => { stf.purity.innerHTML = (stf.metal.value === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).map(p => opt(p, p)).join(''); };
+    stf.onsubmit = async e => { e.preventDefault(); try { await post('/api/stock', form(stf)); route(); } catch (x) { flash(document.getElementById('stmsg'), x.message); } };
+  }
+  main.onclick = async e => {
+    const id = e.target.dataset.out; if (!id) return;
+    const note = prompt('Stock se kyun nikal rahe ho? (galaya, karigar ko diya…)'); if (!note) return;
+    try { await post(`/api/stock/${id}/out`, { note }); route(); } catch (x) { alert(x.message); }
+  };
 }
 
 // ---------------- import ----------------
@@ -654,21 +739,24 @@ const SETTING_FIELDS = {
     state_name: 'State', state_code: 'State code (jaise 09 UP)', logo: 'Logo (/logo.png ya URL)' }],
   bank: ['Bank (bill ke neeche)', { account_name: 'Account ka naam', bank: 'Bank', account_no: 'Account number', ifsc: 'IFSC', branch: 'Branch' }],
   upi: ['UPI (bill par QR)', { id: 'UPI ID', payee: 'Payee naam', qr: ['Bill par QR', [[true, 'Haan'], [false, 'Nahi']]] }],
-  gst: ['GST', { rate_bp: 'GST rate (basis point, 300 = 3%)', hsn_gold: 'HSN gold gehna', hsn_silver: 'HSN chandi' }],
+  gst: ['GST', { rate_bp: ['GST rate %', 'pct'], hsn_gold: 'HSN gold gehna', hsn_silver: 'HSN chandi' }],
   oldgold: ['Purana gold', { default_cut_type: ['Default wastage/cut', [['pct', '% mein'], ['g', 'gram mein']]], default_cut: 'Default wastage/cut', default_test: 'Default test' }],
   bill: ['Bill format', { number_style: ['Bill number ka tareeka', [['year', '2026/061 (saal / number)'], ['prefix', 'SS/26-27/0001']]],
-    invoice_start: 'Agla bill number kam se kam (purane bill ke aage chalane ke liye, jaise 62)', invoice_prefix: 'Invoice series (dusre tareeke mein)', quotation_prefix: 'Quotation series', purchase_prefix: 'Voucher series', quotation_valid_days: 'Quotation kitne din valid',
-    declaration: ['Declaration (bill par)', 'area'], terms: ['Terms and conditions (har line ek point)', 'area'], assurance: ['Hamara bharosa / assurance (page 2; khaali chhodo to page 2 nahi chhapega)', 'area'] }],
-  udhaar: ['Udhaar', { due_days: 'Default due din', reminder: ['Reminder message', 'area'] }],
+    invoice_start: 'Agla bill number kam se kam (purane bill ke aage chalane ke liye, jaise 62)', invoice_prefix: 'Invoice series (dusre tareeke mein)', credit_prefix: 'Credit note (wapsi) series', quotation_prefix: 'Quotation series', purchase_prefix: 'Voucher series', quotation_valid_days: 'Quotation kitne din valid',
+    declaration: ['Declaration (bill par)', 'area'], terms: ['Terms and conditions (har line ek point)', 'area'], assurance: ['Hamara bharosa / assurance (page 2; khaali chhodo to page 2 nahi chhapega)', 'area'],
+    whatsapp: ['Bill ka WhatsApp message ({name} {number} {date} {total} {paid} {balance} {upi} {shop})', 'area'] }],
+  udhaar: ['Udhaar', { due_days: 'Udhaar kitne din mein wapas (default)', reminder: ['WhatsApp yaad dilana ({name} {amount} {upi} {shop})', 'area'] }],
   girvi: ['Girvi byaaj', { method: ['Byaaj ka tareeka', [['month', 'Har shuru hua mahina'], ['day', 'Din ke hisaab se'], ['compound', 'Saal baad byaaj mool mein judta hai']]],
-    min_months: 'Kam se kam mahine ka byaaj', overdue_months: 'Itne mahine baad "purani"' }],
-  rules: ['Niyam (paise mein, CA se confirm karke)', { cash_limit: 'Cash limit per din per aadmi (paise)', pan_limit: 'PAN zaroori is total se upar (paise)', staff_discount_limit: 'Staff discount limit per bill (paise)' }],
+    min_months: 'Kam se kam mahine ka byaaj', overdue_months: 'Itne mahine baad "purani"',
+    reminder: ['WhatsApp message ({name} {no} {item} {due} {interest} {shop})', 'area'] }],
+  rules: ['Niyam (CA se confirm karke)', { cash_limit: ['Cash limit ₹ (ek aadmi, ek din; is se kam lena)', 'money'], pan_limit: ['Is ₹ se bade bill par PAN zaroori', 'money'], staff_discount_limit: ['Staff ka max discount ₹ per bill', 'money'] }],
 };
 async function settings() {
   const s = await api('/api/settings');
   const field = (k, f, def) => {
     const [label, type] = Array.isArray(def) ? def : [def, 'text'], id = `s-${k}-${f}`, v = s[k][f];
-    const input = type === 'area' ? `<textarea id="${id}" name="${k}.${f}" rows="${f === 'address' ? 2 : 5}">${esc(v)}</textarea>`
+    const shown = type === 'money' ? (Number(v) / 100).toFixed(2) : type === 'pct' ? String(Number(v) / 100) : v;
+    const input = type === 'money' || type === 'pct' ? `<input id="${id}" name="${k}.${f}" inputmode="decimal" value="${esc(shown)}">` : type === 'area' ? `<textarea id="${id}" name="${k}.${f}" rows="${f === 'address' ? 2 : 5}">${esc(v)}</textarea>`
       : Array.isArray(type) ? `<select id="${id}" name="${k}.${f}">${type.map(([o, l]) => opt(o, l, v)).join('')}</select>`
         : `<input id="${id}" name="${k}.${f}" value="${esc(v)}">`;
     return `<div class="${type === 'area' && f !== 'address' ? 'span-all' : ''}"><label for="${id}">${esc(label)}</label>${input}</div>`;
@@ -681,9 +769,11 @@ async function settings() {
     e.preventDefault(); const body = {};
     for (const [key, v] of new FormData(sf)) {
       const [k, f] = key.split('.'); body[k] ??= {};
-      body[k][f] = typeof s[k][f] === 'number' ? Number(v) : typeof s[k][f] === 'boolean' ? v === 'true' : v;
+      const def = SETTING_FIELDS[k][1][f], type = Array.isArray(def) ? def[1] : 'text';
+      if ((type === 'money' || type === 'pct') && !/^\d+(\.\d+)?$/.test(v.trim())) { flash(document.getElementById('smsg'), `"${Array.isArray(def) ? def[0] : def}": sahi number likho`); return; }
+      body[k][f] = type === 'money' || type === 'pct' ? Math.round(Number(v) * 100) : typeof s[k][f] === 'number' ? Number(v) : typeof s[k][f] === 'boolean' ? v === 'true' : v;
     }
-    try { await put('/api/settings', body); flash(document.getElementById('smsg'), 'Save ho gaya', true); } catch (x) { flash(document.getElementById('smsg'), x.message); }
+    try { S = await put('/api/settings', body); flash(document.getElementById('smsg'), 'Save ho gaya', true); } catch (x) { flash(document.getElementById('smsg'), x.message); }
   };
 }
 
@@ -760,8 +850,15 @@ if (!Clerk?.user) location.href = '/';
 document.getElementById('logout').onclick = () => Clerk.signOut({ redirectUrl: '/' });
 document.getElementById('account').onclick = () => Clerk.openUserProfile();
 ME = (await api('/api/me')).user;
+S = await api('/api/settings');
 document.getElementById('who').textContent = `${ME.name} · ${ME.role}`;
 document.querySelectorAll('[data-o]').forEach(el => { el.hidden = !isOwner(); });
 document.querySelectorAll('[data-w]').forEach(el => { el.hidden = !canWrite(); });
 addEventListener('hashchange', route);
+document.getElementById('menu').onclick = () => document.querySelector('.side').classList.toggle('open');
+// Phone: tables turn into cards; each cell shows its column name from the header.
+new MutationObserver(() => main.querySelectorAll('table.lines').forEach(t => {
+  const h = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+  t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (h[i] && !td.dataset.label) td.dataset.label = h[i]; }));
+})).observe(main, { childList: true, subtree: true });
 route();

@@ -130,9 +130,39 @@ tr.total td { font-weight: 700; border-top: 2px solid var(--ink); }
 .bubble { padding: 10px 14px; border-radius: 16px; max-width: 80%; white-space: pre-wrap; }
 .bubble.me { align-self: flex-end; background: var(--ink); color: var(--paper); }
 .bubble.ai { align-self: flex-start; background: var(--stone); color: #12394A; }
+.bill-grid { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
+.sumcard { position: sticky; top: 16px; }
+.menu-btn { display: none; }
+.btn.wa { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+@media (max-width: 1000px) { .bill-grid { grid-template-columns: minmax(0, 1fr); } .sumcard { position: static; } }
 @media (max-width: 860px) {
-  .shell { grid-template-columns: 1fr; } .side { position: static; height: auto; display: flex; flex-wrap: wrap; gap: 4px; }
-  .side .grp, .side .who { display: none; } .g3, .g4, .g6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shell { grid-template-columns: 1fr; }
+  .side { position: sticky; top: 0; z-index: 20; height: auto; max-height: 100vh; padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .side .brand { margin: 0 auto 0 0; }
+  .menu-btn { display: inline-flex; }
+  .side > :not(.brand):not(.menu-btn) { display: none; }
+  .side.open > :not(.brand):not(.menu-btn):not([hidden]) { display: block; flex: 1 1 100%; }
+  .side.open { overflow: auto; }
+  .g3, .g4, .g6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  main { padding: 14px 10px 60px; }
+  .top h1 { font-size: 21px; }
+  .g2, .g3, .g4, .g6, .rates, .mini, .bill-grid { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 14px; }
+  .kpi b { font-size: 20px; }
+  input, select, textarea, .btn { min-height: 40px; font-size: 16px; }
+  /* bill entry rows: one card per gehna */
+  table.lines thead { display: none; }
+  table.lines, table.lines tbody, table.lines tr { display: block; }
+  table.lines tr { border: 1px solid var(--rule); border-radius: 12px; padding: 8px; margin-bottom: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  table.lines td { display: block; border: 0; padding: 0; }
+  table.lines td[data-label]::before { content: attr(data-label); display: block; font-size: 11.5px; color: var(--muted); }
+  table.lines input, table.lines select { width: 100%; min-width: 0; }
+  .inv .cols { grid-template-columns: 1fr !important; }
+  .inv .box { overflow-x: auto; }
+  .bubble { max-width: 95%; }
+  main .doc { padding: 12px; } main .doc .scroll { overflow-x: auto; }
 }
 
 /* ---------- Print (bill, statement, report) ---------- */

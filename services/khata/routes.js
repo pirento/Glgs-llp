@@ -154,6 +154,8 @@ r.post('/api/import/batches/:id/undo', owner, h(async (req, res) => {
     const b = await one('SELECT *, DATE(created_at)=CURDATE() today FROM import_batches WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!b || b.undone) throw bad('Batch nahi mila');
     if (!b.today) throw bad('Sirf aaj ka batch wapas liya ja sakta hai');
+    if (b.kind === 'girvi' && (await one('SELECT COUNT(*) n FROM girvi_payments gp JOIN girvi g ON g.id=gp.girvi_id WHERE g.import_batch=?', [b.id], c)).n)
+      throw bad('Is batch ki girvi par len-den ho chuka hai, ab wapas nahi le sakte');
     await q(b.kind === 'udhaar' ? 'DELETE FROM ledger WHERE import_batch=?' : 'DELETE FROM girvi WHERE import_batch=?', [b.id], c);
     await q('UPDATE import_batches SET undone=1 WHERE id=?', [b.id], c);
     await audit(req.user.id, 'import_undo', 'import', b.id, { kind: b.kind, rows: b.rows_count }, c);

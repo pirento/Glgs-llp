@@ -9,7 +9,7 @@ import { publicRoutes, requireLogin, accountRoutes } from './routes.js';
 // Which service owns which API path. Same table is used in both run modes.
 export const SERVICES = {
   settings: { port: 3001, paths: ['/api/settings', '/api/rates'] },
-  billing: { port: 3002, paths: ['/api/bills', '/api/purchases'] },
+  billing: { port: 3002, paths: ['/api/bills', '/api/purchases', '/api/stock'] },
   khata: { port: 3003, paths: ['/api/parties', '/api/payments', '/api/udhaar', '/api/girvi', '/api/import'] },
   reports: { port: 3004, paths: ['/api/dashboard', '/api/reports', '/api/audit'] },
   ai: { port: 3005, paths: ['/api/ai'] },

@@ -82,10 +82,20 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 
 **Girvi:** sirf import kiya purana record. Byaaj ka tareeka Settings → Girvi: har shuru hua mahina / din ke hisaab / saal baad byaaj mool mein. Jama (byaaj ya thoda mool), chhudana (mila + owner ki maafi = aaj ka kul), neelam (owner, note ke saath). Har rupaya day book / cash book mein bhi. Doc ke saare examples `test/calc.test.js` mein check hote hain.
 
+## Naye kaam
+
+- **Phone par chalta hai**: upar "Menu" button, bill ki har line phone par card jaisi, tables side mein scroll.
+- **WhatsApp**: bill, party khata, udhaar list aur girvi par WhatsApp button. Message Settings mein badlo; {name} {total} jaise shabd apne aap bhar jaate hain. WhatsApp khulta hai, Send aapko dabana hai. Bill ka PDF: Print → Save as PDF → WhatsApp mein bhejo.
+- **Wapsi / credit note**: purane bill par owner "Wapsi (credit note)" dabaye. CN/26-27/0001 number, GST report mein minus, khata aur stock wapas.
+- **Stock register (HUID)**: saamaan HUID ke saath jodo; bill mein HUID daalte hi details bhar jaati hain aur bill save hote hi "bik gaya". Cancel / wapsi par stock mein wapas. Reports mein "Stock" report.
+- **Settings**: cash/PAN/discount limit ab ₹ mein, GST % mein.
+
 ## Abhi kya nahi hai (plan ka phase 2/3 ya baad mein)
 
 - Report / reminder email apne aap bhejna (SMTP) abhi nahi hai.
-- Credit note, stock/HUID/barcode, karigar, approval, e-invoice IRN, payment gateway, WhatsApp, offline mode.
+- Karigar khata, approval (gehna dikhane le jana), barcode printing, payment gateway, offline mode, auto email.
+- E-invoice IRN: GSP account aur turnover limit ke baad chahiye.
+- Aadha bill wapsi: abhi poora bill wapas hota hai; jo gehna customer rakhe uska naya bill banao.
 - Import sirf CSV leta hai (Excel se "Save as CSV").
 - Naya girvi dena jaan-boojh kar nahi hai (licence chahiye).
 - Cash limit aur PAN wale Income Tax niyam CA se confirm karke Settings → Niyam mein set karo.

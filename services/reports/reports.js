@@ -24,6 +24,8 @@ const REPORTS = {
         rows: pays.map(p => [p.date, p.direction === 'in' ? 'Aaya' : 'Gaya', p.mode, p.party, M(p.amount), p.note]) },
       { title: 'Mode-wise total', columns: ['Mode', 'Aaya', 'Gaya', 'Net'],
         rows: Object.entries(byMode).map(([m, v]) => [m, M(v.in), M(v.out), M(v.in - v.out)]) },
+      { title: 'Bill wapsi (credit note)', columns: ['Number', 'Date', 'Bill', 'Customer', 'Total', 'Wapas diya', 'Kyun'],
+        rows: (await creditNotes(from, to)).map(n => [n.number, n.date, n.bill_no, n.customer_name, M(n.total), M(n.refund), n.reason]) },
     ] };
   },
 
@@ -70,8 +72,8 @@ const REPORTS = {
   },
 
   async udhaar({ udhaarList }) {
-    const list = (await udhaarList()).filter(u => u.balance > 0);
-    const shopOwes = (await udhaarList()).filter(u => u.balance < 0);
+    const all = await udhaarList();
+    const list = all.filter(u => u.balance > 0), shopOwes = all.filter(u => u.balance < 0);
     const sum = k => list.reduce((s, u) => s + u.buckets[k], 0);
     return { title: 'Udhaar report', sections: [
       { title: 'Party se lena hai', columns: ['Party', 'Mobile', 'Baaki', '0-30', '31-60', '61-90', '90+', 'Sabse purana (din)', 'Overdue'],
@@ -83,8 +85,9 @@ const REPORTS = {
 
   async gst({ from, to }) {
     const bills = await q(`SELECT number, date, customer_name, gstin, state_code, taxable, cgst, sgst, igst, total, data FROM invoices
-      WHERE kind='invoice' AND status='active' AND date BETWEEN ? AND ? ORDER BY id`, [from, to]);
+      WHERE kind='invoice' AND status IN ('active','returned') AND date BETWEEN ? AND ? ORDER BY id`, [from, to]); // a returned bill stays in its own month
     const b2b = bills.filter(b => b.gstin), b2c = bills.filter(b => !b.gstin);
+    const notes = await creditNotes(from, to);
     const s = (arr, k) => arr.reduce((a, b) => a + Number(b[k]), 0);
     const hsn = {};
     for (const b of bills) {
@@ -102,7 +105,10 @@ const REPORTS = {
       { title: 'B2C summary', columns: ['Bills', 'Taxable', 'CGST', 'SGST', 'IGST'], rows: [[b2c.length, ...taxRow(b2c)]] },
       { title: 'HSN summary (GSTR-1 table 12)', columns: ['HSN', 'Net wt (g)', 'Taxable', 'Tax'],
         rows: Object.entries(hsn).map(([k, v]) => [k, fmtWt(v.qty), M(v.taxable), M(v.tax)]) },
-      { title: 'GSTR-3B kul', columns: ['Taxable', 'CGST', 'SGST', 'IGST'], rows: [taxRow(bills)] },
+      { title: 'Credit notes (GSTR-1 table 9B)', columns: ['Number', 'Date', 'Bill', 'Party', 'GSTIN', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'],
+        rows: notes.map(n => [n.number, n.date, n.bill_no, n.customer_name, n.gstin, M(n.taxable), M(n.cgst), M(n.sgst), M(n.igst), M(n.total)]) },
+      { title: 'GSTR-3B kul (bills − credit notes)', columns: ['', 'Taxable', 'CGST', 'SGST', 'IGST'], rows: [['Bills', ...taxRow(bills)], ['Credit notes', ...taxRow(notes).map(x => '-' + x)],
+        ['Net', ...['taxable', 'cgst', 'sgst', 'igst'].map(k => M(s(bills, k) - s(notes, k)))]] },
     ] };
   },
 
@@ -120,6 +126,16 @@ const REPORTS = {
       rows: rows.map(r => [r.number, r.date, r.customer_name, M(r.total), r.name, r.cancelled_at, r.cancel_reason]) }] };
   },
 
+  async stock() {
+    const rows = await q(`SELECT * FROM stock WHERE status='in' ORDER BY metal, purity, id`);
+    const by = {};
+    for (const r of rows) { const k = r.metal + ' ' + r.purity; by[k] ??= [0, 0, 0]; by[k][0] += r.pcs; by[k][1] += r.gross_mg; by[k][2] += r.net_mg; }
+    return { title: 'Stock (aaj dukaan mein)', sections: [
+      { title: 'Purity-wise', columns: ['Metal / purity', 'Pcs', 'Gross wt', 'Net wt'], rows: Object.entries(by).map(([k, v]) => [k, v[0], fmtWt(v[1]), fmtWt(v[2])]) },
+      { title: 'Har piece', columns: ['HUID', 'Saamaan', 'Metal', 'Purity', 'Pcs', 'Gross wt', 'Net wt', 'Kab aaya'],
+        rows: rows.map(r => [r.huid || '', r.item, r.metal, r.purity, r.pcs, fmtWt(r.gross_mg), fmtWt(r.net_mg), String(r.created_at).slice(0, 10)]) }] };
+  },
+
   async staff({ from, to }) {
     const rows = await q(`SELECT u.name, COUNT(*) n, SUM(i.total) total FROM invoices i JOIN users u ON u.id=i.user_id
       WHERE i.kind='invoice' AND i.status='active' AND i.date BETWEEN ? AND ? GROUP BY u.id ORDER BY total DESC`, [from, to]);
@@ -135,6 +151,10 @@ const REPORTS = {
       }) }] };
   },
 };
+
+async function creditNotes(from, to) {
+  return q(`SELECT n.*, i.number bill_no, i.customer_name, i.gstin FROM credit_notes n JOIN invoices i ON i.id=n.invoice_id WHERE n.date BETWEEN ? AND ? ORDER BY n.id`, [from, to]);
+}
 
 export async function runReport(name, ctx) {
   if (!REPORTS[name]) throw Object.assign(new Error('Report nahi mili'), { status: 404 });

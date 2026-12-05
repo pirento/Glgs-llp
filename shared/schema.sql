@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   taxable BIGINT NOT NULL, cgst BIGINT NOT NULL, sgst BIGINT NOT NULL, igst BIGINT NOT NULL,
   round_off BIGINT NOT NULL, total BIGINT NOT NULL, old_value BIGINT NOT NULL,
   payable BIGINT NOT NULL, udhaar BIGINT NOT NULL DEFAULT 0, due_date DATE NULL,
-  status ENUM('active','cancelled','converted') NOT NULL DEFAULT 'active',
+  status ENUM('active','cancelled','converted','returned') NOT NULL DEFAULT 'active',
   cancel_reason VARCHAR(255) DEFAULT '', cancelled_by INT NULL, cancelled_at DATETIME NULL,
   valid_days INT DEFAULT 0, converted_to INT NULL, from_quotation INT NULL,
   data JSON NOT NULL,
@@ -95,4 +95,20 @@ CREATE TABLE IF NOT EXISTS audit (
   id INT AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   user_id INT NULL, action VARCHAR(40) NOT NULL, entity VARCHAR(30) DEFAULT '',
   entity_id VARCHAR(30) DEFAULT '', detail TEXT
+);
+-- Sales return of a whole bill on a later day (GST credit note). The bill stays in its month's GST; the note reduces the return month.
+CREATE TABLE IF NOT EXISTS credit_notes (
+  id INT AUTO_INCREMENT PRIMARY KEY, number VARCHAR(20) NOT NULL UNIQUE, date DATE NOT NULL,
+  invoice_id INT NOT NULL UNIQUE, party_id INT NULL, reason VARCHAR(255) NOT NULL,
+  taxable BIGINT NOT NULL, cgst BIGINT NOT NULL, sgst BIGINT NOT NULL, igst BIGINT NOT NULL, total BIGINT NOT NULL,
+  refund BIGINT NOT NULL, data JSON NOT NULL,
+  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (date)
+);
+-- Stock register: one row per piece. Selling a HUID on a bill marks it sold; cancel/return puts it back.
+CREATE TABLE IF NOT EXISTS stock (
+  id INT AUTO_INCREMENT PRIMARY KEY, huid VARCHAR(6) NULL UNIQUE,
+  metal ENUM('gold','silver') NOT NULL, purity VARCHAR(10) NOT NULL, item VARCHAR(120) NOT NULL,
+  pcs INT NOT NULL DEFAULT 1, gross_mg INT NOT NULL, less_mg INT NOT NULL DEFAULT 0, net_mg INT NOT NULL,
+  note VARCHAR(255) DEFAULT '', status ENUM('in','sold','out') NOT NULL DEFAULT 'in', invoice_id INT NULL,
+  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (status)
 );

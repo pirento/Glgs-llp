@@ -28,7 +28,7 @@ export async function tx(fn) {
 export async function migrate(tries = 30) {
   const sql = fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
   for (let i = 1; ; i++) {
-    try { await pool.query(sql); await upgradeUsers(); return; }
+    try { await pool.query(sql); await upgrade(); return; }
     catch (e) {
       if (i >= tries || !['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'PROTOCOL_CONNECTION_LOST'].includes(e.code)) throw e;
       console.log(`Database abhi tayyar nahi (${e.code}), ${i}/${tries} — 2 second baad phir koshish`);
@@ -37,13 +37,16 @@ export async function migrate(tries = 30) {
   }
 }
 
-// Databases made before Clerk login had username/password users: add email + clerk_id.
-async function upgradeUsers() {
-  const cols = (await q(`SELECT column_name c FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='users'`)).map(r => r.c.toLowerCase());
-  if (cols.includes('email')) return;
-  await q(`ALTER TABLE users ADD COLUMN email VARCHAR(190) NULL UNIQUE, ADD COLUMN clerk_id VARCHAR(64) NULL UNIQUE,
-    MODIFY username VARCHAR(60) NULL, MODIFY pass_hash VARCHAR(255) NULL`);
-  console.log('users table: email/clerk_id jode. Purane users ko owner Users page se email ke saath dobara jode.');
+// Bring databases made by older versions up to date (CREATE TABLE IF NOT EXISTS does not change old tables).
+async function upgrade() {
+  const col = async (t, c) => one(`SELECT column_type ct FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?`, [t, c]);
+  if (!await col('users', 'email')) { // before Clerk login: username/password users
+    await q(`ALTER TABLE users ADD COLUMN email VARCHAR(190) NULL UNIQUE, ADD COLUMN clerk_id VARCHAR(64) NULL UNIQUE,
+      MODIFY username VARCHAR(60) NULL, MODIFY pass_hash VARCHAR(255) NULL`);
+    console.log('users table: email/clerk_id jode. Purane users ko owner Users page se email ke saath dobara jode.');
+  }
+  if (!String((await col('invoices', 'status')).ct).includes('returned'))
+    await q(`ALTER TABLE invoices MODIFY status ENUM('active','cancelled','converted','returned') NOT NULL DEFAULT 'active'`);
 }
 
 export const audit = (userId, action, entity, entityId, detail, conn) =>
@@ -69,7 +72,7 @@ export const DEFAULT_SETTINGS = {
   gst: { rate_bp: 300, hsn_gold: '711319', hsn_silver: '711311' },
   oldgold: { default_cut_type: 'pct', default_cut: '2', default_test: 'XRF' },
   // number_style 'year' = 2026/061 (financial-year start / serial), 'prefix' = SS/26-27/0001
-  bill: { number_style: 'year', invoice_start: 1, invoice_prefix: 'SS', quotation_prefix: 'QT', purchase_prefix: 'PV', quotation_valid_days: 3,
+  bill: { number_style: 'year', invoice_start: 1, invoice_prefix: 'SS', quotation_prefix: 'QT', purchase_prefix: 'PV', credit_prefix: 'CN', quotation_valid_days: 3,
     format: 'a4',
     declaration: 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.',
     terms: [
@@ -84,9 +87,11 @@ export const DEFAULT_SETTINGS = {
       'Shuddhta (purity) ki guarantee: bill par likhi karat ke hisaab se.',
       'HUID number BIS Care app mein daal kar gehne ki jaanch khud kar sakte hain.',
       'Weight bill par 0.001 gram tak likha hai; gehna lete waqt saamne taula gaya.',
-    ].join('\n') },
-  girvi: { method: 'month', min_months: 1, overdue_months: 12 },
-  udhaar: { due_days: 30, reminder: 'Namaste {name} ji, aapka ₹{amount} baaki hai. — GLGS LLP' },
+    ].join('\n'),
+    whatsapp: 'Namaste {name} ji, {shop} ka bill {number} ({date}). Total ₹{total}, mila ₹{paid}, baaki ₹{balance}. UPI: {upi}. Dhanyavaad!' },
+  girvi: { method: 'month', min_months: 1, overdue_months: 12,
+    reminder: 'Namaste {name} ji, {shop}: aapki girvi {no} ({item}) par aaj tak ₹{due} banta hai (byaaj ₹{interest}). Kripya jama karke chhuda lein.' },
+  udhaar: { due_days: 30, reminder: 'Namaste {name} ji, {shop} mein aapka ₹{amount} baaki hai. Kripya jald jama karein. UPI: {upi}. Dhanyavaad!' },
   rules: { cash_limit: 20000000, pan_limit: 20000000, staff_discount_limit: 100000 },
 };
 

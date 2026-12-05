@@ -1,7 +1,7 @@
 import express from 'express';
 import QRCode from 'qrcode';
 import { q, one, tx, audit, nextNumber, getSettings, rateMap } from '../../shared/db.js';
-import { computeBill, oldLine, toPaise, fyLabel, upiLink, inWords } from '../../shared/calc.js';
+import { computeBill, oldLine, toPaise, toMg, fyLabel, upiLink, inWords, GOLD_PURITIES, SILVER_PURITIES } from '../../shared/calc.js';
 import { h, bad, owner, todayIST, addDays, MOBILE, MODES_IN } from '../../shared/http.js';
 import { upsertParty, cashToday } from '../../shared/khata.js';
 
@@ -89,6 +89,8 @@ async function createBill(body, user, extra = {}) {
           [date, partyId, 'bill_paid', number, id, calc.paid, calc.payments.map(p => `${p.mode} ${p.amount / 100}`).join(', '), user.id], c);
       }
     }
+    if (kind === 'invoice') for (const l of calc.lines) if (l.huid) // stock register: this piece is sold now
+      await q(`UPDATE stock SET status='sold', invoice_id=? WHERE huid=? AND status='in'`, [id, String(l.huid).toUpperCase()], c);
     await audit(user.id, kind === 'invoice' ? 'invoice_create' : 'quotation_create', kind, number, { total: calc.total, udhaar: calc.udhaar }, c);
     return { id, number };
   });
@@ -115,7 +117,8 @@ r.get('/api/bills/:id', h(async (req, res) => {
   let qr = null;
   if (settings.upi.qr && settings.upi.id && qrAmount > 0 && b.status === 'active')
     qr = await QRCode.toDataURL(upiLink({ upiId: settings.upi.id, payee: settings.upi.payee || settings.shop.name, paise: qrAmount, note: b.number }), { margin: 1, width: 220 });
-  res.json({ bill: b, payments, open, qr, words: inWords(Number(b.total)), settings });
+  const creditNote = b.status === 'returned' ? await one('SELECT * FROM credit_notes WHERE invoice_id=?', [b.id]) : null;
+  res.json({ bill: b, payments, open, qr, words: inWords(Number(b.total)), settings, creditNote });
 }));
 
 r.post('/api/bills/:id/cancel', owner, h(async (req, res) => {
@@ -135,9 +138,43 @@ r.post('/api/bills/:id/cancel', owner, h(async (req, res) => {
       await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, credit, debit, note, user_id) VALUES (?,?,?,?,?,?,?,?,?)',
         [todayIST(), b.party_id, 'cancel', b.number, b.id, b.payable, paid, 'Bill cancel: ' + reason, req.user.id], c);
     }
+    await q(`UPDATE stock SET status='in', invoice_id=NULL WHERE invoice_id=?`, [b.id], c);
     await audit(req.user.id, 'bill_cancel', b.kind, b.number, { reason }, c);
   });
   res.json({ ok: true });
+}));
+
+// Whole-bill sales return on any later day: GST credit note, money back, khata and stock reversed.
+// shortcut: whole bill only; part return = return the bill and make a new one for what the customer keeps.
+r.post('/api/bills/:id/return', owner, h(async (req, res) => {
+  const reason = String(req.body.reason || '').trim();
+  if (!reason) throw bad('Wapsi ka kaaran likho');
+  const refunds = (req.body.payments || []).map(p => ({ mode: p.mode, amount: toPaise(p.amount) })).filter(p => p.amount);
+  for (const p of refunds) if (!MODES_IN.includes(p.mode) || p.amount < 0) throw bad('Wapas diya paisa galat hai');
+  const refund = refunds.reduce((x, p) => x + p.amount, 0);
+  const settings = await getSettings();
+  const out = await tx(async c => {
+    const b = await one('SELECT * FROM invoices WHERE id=? FOR UPDATE', [req.params.id], c);
+    if (!b || b.kind !== 'invoice' || b.status !== 'active') throw bad('Is bill ki wapsi nahi ho sakti');
+    const later = Number((await one(`SELECT COALESCE(SUM(credit),0) s FROM ledger WHERE invoice_id=? AND ref_type='payment'`, [b.id], c)).s);
+    // Customer gave: money on the bill + later payments + old gold taken in exchange.
+    const given = Number(b.payable) - Number(b.udhaar) + later + Number(b.old_value);
+    if (refund > given) throw bad(`Customer ne is bill par kul ₹${(given / 100).toFixed(2)} hi diya hai (purana gold milakar)`);
+    if (!b.party_id && refund !== given) throw bad(`Bina party wale bill par poora ₹${(given / 100).toFixed(2)} wapas dena hoga`);
+    const date = todayIST();
+    const number = await nextNumber(c, `${settings.bill.credit_prefix || 'CN'}/${fyLabel(date)}`);
+    const ins = await q(`INSERT INTO credit_notes (number, date, invoice_id, party_id, reason, taxable, cgst, sgst, igst, total, refund, data, user_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [number, date, b.id, b.party_id, reason, b.taxable, b.cgst, b.sgst, b.igst, b.total, refund, JSON.stringify({ refunds, given }), req.user.id], c);
+    await q(`UPDATE invoices SET status='returned' WHERE id=?`, [b.id], c);
+    for (const p of refunds) await q('INSERT INTO payments (date, party_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?)',
+      [date, b.party_id, 'out', p.mode, p.amount, `${number} wapsi (${b.number})`, req.user.id], c);
+    if (b.party_id) await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, credit, debit, note, user_id) VALUES (?,?,?,?,?,?,?,?,?)',
+      [date, b.party_id, 'return', number, b.id, b.total, refund, `Bill ${b.number} wapsi: ${reason}`, req.user.id], c);
+    await q(`UPDATE stock SET status='in', invoice_id=NULL WHERE invoice_id=?`, [b.id], c);
+    await audit(req.user.id, 'bill_return', 'invoice', b.number, { credit_note: number, refund, reason }, c);
+    return { id: ins.insertId, number };
+  });
+  res.json(out);
 }));
 
 r.post('/api/bills/:id/convert', h(async (req, res) => {
@@ -211,6 +248,43 @@ r.get('/api/purchases/:id', h(async (req, res) => {
   if (!p) throw bad('Voucher nahi mila', 404);
   p.data = typeof p.data === 'string' ? JSON.parse(p.data) : p.data;
   res.json({ purchase: p, settings: await getSettings(), words: inWords(Number(p.total)) });
+}));
+
+// ---------- stock register ----------
+r.get('/api/stock', h(async (req, res) => {
+  const st = ['in', 'sold', 'out'].includes(req.query.status) ? req.query.status : 'in', s = `%${req.query.q || ''}%`;
+  const rows = await q(`SELECT s.*, i.number bill_no FROM stock s LEFT JOIN invoices i ON i.id=s.invoice_id
+    WHERE s.status=? AND (s.item LIKE ? OR s.huid LIKE ? OR s.purity LIKE ?) ORDER BY s.id DESC LIMIT 1000`, [st, s, s, s]);
+  const summary = await q(`SELECT metal, purity, COUNT(*) n, SUM(pcs) pcs, SUM(gross_mg) gross_mg, SUM(net_mg) net_mg FROM stock WHERE status='in' GROUP BY metal, purity ORDER BY metal, purity`);
+  res.json({ rows, summary });
+}));
+r.get('/api/stock/huid/:huid', h(async (req, res) => {
+  const it = await one(`SELECT * FROM stock WHERE huid=?`, [String(req.params.huid).toUpperCase()]);
+  if (!it) throw bad('Is HUID ka saamaan stock mein nahi hai', 404);
+  if (it.status !== 'in') throw bad(`Ye HUID ${it.status === 'sold' ? 'bik chuka hai' : 'stock se bahar hai'}`, 409);
+  res.json(it);
+}));
+r.post('/api/stock', h(async (req, res) => {
+  const b = req.body, huid = String(b.huid || '').trim().toUpperCase() || null;
+  if (!['gold', 'silver'].includes(b.metal)) throw bad('Metal galat hai');
+  if (!(b.metal === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).includes(b.purity)) throw bad('Purity galat hai');
+  if (huid && !/^[A-Z0-9]{6}$/.test(huid)) throw bad('HUID 6 akshar/ank ka hota hai');
+  const item = String(b.item || '').trim(); if (!item) throw bad('Saamaan ka naam likho');
+  const gross = toMg(b.gross), less = toMg(b.less), pcs = Math.max(1, Number(b.pcs) || 1);
+  if (!(gross > 0) || less < 0 || less >= gross) throw bad('Weight galat hai');
+  if (huid && await one('SELECT id FROM stock WHERE huid=?', [huid])) throw bad('Ye HUID pehle se stock register mein hai');
+  const ins = await q('INSERT INTO stock (huid, metal, purity, item, pcs, gross_mg, less_mg, net_mg, note, user_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    [huid, b.metal, b.purity, item, pcs, gross, less, gross - less, String(b.note || '').slice(0, 250), req.user.id]);
+  await audit(req.user.id, 'stock_add', 'stock', ins.insertId, { huid, item, gross });
+  res.json({ id: ins.insertId });
+}));
+r.post('/api/stock/:id/out', owner, h(async (req, res) => {
+  const note = String(req.body.note || '').trim();
+  if (!note) throw bad('Kyun nikala, likho (galaya, karigar ko diya…)');
+  const u = await q(`UPDATE stock SET status='out', note=CONCAT(note, ?) WHERE id=? AND status='in'`, [` | Bahar: ${note}`.slice(0, 250), req.params.id]);
+  if (!u.affectedRows) throw bad('Ye saamaan stock mein nahi hai');
+  await audit(req.user.id, 'stock_out', 'stock', req.params.id, { note });
+  res.json({ ok: true });
 }));
 
 export default r;

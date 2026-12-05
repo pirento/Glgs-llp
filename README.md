@@ -62,6 +62,15 @@ Koi service band ho to gateway "… service abhi band hai" bata deta hai; baaki 
 
 Purana database (username/password wala) apne aap email column ke saath upgrade hota hai; purane users ko Users page se email ke saath dobara jodo.
 
+## Production se pehle (checklist)
+
+1. **Clerk production**: Clerk dashboard mein production instance banao, apna domain (jaise billing.glgsjewellers.in) jodo, DNS records lagao. Nayi `pk_live_…` key `.env` ke `CLERK_PUBLISHABLE_KEY` mein, `sk_live_…` `CLERK_SECRET_KEY` mein. Production instance mein bhi: sign-up band (restricted), 2FA zaroori, session token claims (`email`, `name`, `two_factor`).
+2. `.env`: `ADMIN_EMAIL`, `DB_*`, `APP_URL=https://apna-domain`, `CLERK_AUTHORIZED_PARTIES=https://apna-domain`. `.env` kabhi Git mein mat daalo.
+3. HTTPS (SSL) chalu. Node 20 ya usse naya.
+4. Pehla login owner email se → Settings: dukaan, bank, UPI, GST, bill ka agla number (purane bill ke aage), udhaar/girvi niyam → Rate board → Users mein staff/CA.
+5. Ek test bill banao, print karke dekho, phir usi din cancel kar do (cancel report mein dikhega).
+6. Backup page par "Abhi backup banao" → Download karke dekh lo ki file aati hai.
+
 ## Hostinger par lagana
 
 1. hPanel → Databases → MySQL: database aur user banao.

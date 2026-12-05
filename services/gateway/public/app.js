@@ -65,8 +65,6 @@ function sureDelete(what) {
 // Who may do what: owner everything, staff no owner pages, CA read-only.
 const isOwner = () => ME.role === 'owner';
 const canWrite = () => ME.role !== 'ca';
-// Owner may change / delete a bill, voucher or payment up to Settings → Niyam → "kitne din tak" days after its date.
-const canChange = d => isOwner() && String(d).slice(0, 10) >= new Date(Date.parse(today()) - (Number(S.rules.edit_days) || 0) * 864e5).toISOString().slice(0, 10);
 // Page title row with buttons on the right.
 const top = (title, actions = '') => `<div class="top"><h1>${esc(title)}</h1><div class="toolbar">${actions}</div></div>`;
 // Draw a table. cols = header names, rows = ready <tr> strings, opts.num = right-aligned (number) columns.
@@ -474,17 +472,16 @@ async function billView(id) {
   const copy = isInv ? (sessionStorage.getItem('copy') || COPIES[0]) : '';
   const waText = fill(s.bill.whatsapp, { name: b.customer_name || '', shop: s.shop.name, number: b.number, date: b.date.split('-').reverse().join('-'),
     total: M(b.total), paid: M(Number(b.payable) - open), balance: M(isInv ? open : b.payable), upi: s.upi.id || '' });
-  const sameDay = b.date === today();
 
   main.innerHTML = top(isInv ? 'Bill ' + b.number : 'Quotation ' + b.number, `
       ${isInv ? `<label class="sr" for="copy">Copy</label><select id="copy" style="width:auto">${COPIES.map(x => opt(x, x, copy)).join('')}</select>` : ''}
       <button class="btn dark" onclick="print()">Print / PDF</button>
       <button class="btn" id="thermal">80mm thermal</button>
       ${waBtn(b.mobile, waText)}
-      ${isInv && b.status === 'active' && isOwner() ? (sameDay ? '<button class="btn danger" id="cancel">Cancel</button>' : '') + '<button class="btn danger" id="return">Wapsi (credit note)</button>' : ''}
+      ${isInv && b.status === 'active' && isOwner() ? '<button class="btn danger" id="cancel">Cancel</button>' + '<button class="btn danger" id="return">Wapsi (credit note)</button>' : ''}
       ${!isInv && b.status === 'active' && canWrite() ? '<button class="btn primary" id="convert">Invoice banao</button>' : ''}
-      ${b.status === 'active' && (isInv ? canChange(b.date) : isOwner()) ? `<a class="btn" href="#/edit/bill/${b.id}">Badlo (edit)</a>` : ''}
-      ${b.status !== 'returned' && (isInv ? canChange(b.date) : isOwner()) ? '<button class="btn danger" id="bdel">Delete</button>' : ''}`) + `
+      ${b.status === 'active' && isOwner() ? `<a class="btn" href="#/edit/bill/${b.id}">Badlo (edit)</a>` : ''}
+      ${b.status !== 'returned' && isOwner() ? '<button class="btn danger" id="bdel">Delete</button>' : ''}`) + `
     ${b.edited_at ? `<p class="muted noprint">Badla gaya: ${esc(String(b.edited_at).slice(0, 16))} (purana roop Audit log mein)</p>` : ''}
     <div id="extra" class="noprint"></div>
     ${invoiceDoc({ b, payments, open, qr, words, s, cn, copy })}`;
@@ -602,8 +599,8 @@ async function purchaseView(id) {
   const { purchase: p, settings: s, words } = await api('/api/purchases/' + id);
   const cancelled = p.status === 'cancelled';
   main.innerHTML = top('Voucher ' + p.number, `<button class="btn dark" onclick="print()">Print / PDF</button>
-    ${!cancelled && isOwner() && p.date === today() ? '<button class="btn danger" id="pcancel">Cancel</button>' : ''}
-    ${!cancelled && canChange(p.date) ? `<a class="btn" href="#/edit/purchase/${p.id}">Badlo (edit)</a>` : ''}${canChange(p.date) ? '<button class="btn danger" id="pdel">Delete</button>' : ''}`) + `
+    ${!cancelled && isOwner() ? '<button class="btn danger" id="pcancel">Cancel</button>' : ''}
+    ${!cancelled && isOwner() ? `<a class="btn" href="#/edit/purchase/${p.id}">Badlo (edit)</a>` : ''}${isOwner() ? '<button class="btn danger" id="pdel">Delete</button>' : ''}`) + `
     ${p.edited_at ? `<p class="muted noprint">Badla gaya: ${esc(String(p.edited_at).slice(0, 16))} (purana roop Audit log mein)</p>` : ''}<div id="extra" class="noprint"></div><article class="doc inv">
     ${cancelled ? '<div class="stamp">CANCELLED</div>' : ''}
     ${docHeader(s, 'Purchase Voucher', '', [['Voucher No.', esc(p.number)], ['Date', esc(p.date.split('-').reverse().join('-'))], ['Test', esc(p.test_method)]])}
@@ -670,7 +667,7 @@ async function partyView(id) {
       ${d.openBills.length ? `<div class="sec">Khule bill</div>${table(['Bill', 'Date', 'Due', 'Udhaar', 'Abhi baaki'], d.openBills.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.date)}</td><td>${esc(b.due_date || '')}${b.due_date && b.due_date < today() ? ' <span class="tag bad">Overdue</span>' : ''}</td><td class="n">${M(b.udhaar)}</td><td class="n">${M(b.open_amount)}</td></tr>`), { num: [3, 4] })}` : ''}
       <div class="sec">Khata</div>
       ${table(['Date', 'Type', 'Ref', 'Note', 'Debit (lena)', 'Credit (jama)', 'Balance'], d.ledger.map(l => `<tr><td>${esc(l.date)}</td><td>${esc(l.ref_type)}</td>
-        <td>${l.invoice_id ? `<a href="#/bill/${l.invoice_id}">${esc(l.ref_no)}</a>` : esc(l.ref_no)}${l.ref_type === 'payment' && canChange(l.date) ? `<span class="toolbar noprint"><button class="btn small" data-payedit="${l.id}">Badlo</button><button class="btn small danger" data-paydel="${l.id}">Hatao</button></span>` : ''}</td><td>${esc(l.note)}</td><td class="n">${Number(l.debit) ? M(l.debit) : ''}</td>
+        <td>${l.invoice_id ? `<a href="#/bill/${l.invoice_id}">${esc(l.ref_no)}</a>` : esc(l.ref_no)}${l.ref_type === 'payment' && isOwner() ? `<span class="toolbar noprint"><button class="btn small" data-payedit="${l.id}">Badlo</button><button class="btn small danger" data-paydel="${l.id}">Hatao</button></span>` : ''}</td><td>${esc(l.note)}</td><td class="n">${Number(l.debit) ? M(l.debit) : ''}</td>
         <td class="n">${Number(l.credit) ? M(l.credit) : ''}</td><td class="n">${M(l.balance)}</td></tr>`), { num: [4, 5, 6] })}</div></div>
     ${diary}`;
   wireDiary(p.id);
@@ -1202,7 +1199,7 @@ const SETTING_FIELDS = {
   girvi: ['Girvi byaaj', { method: ['Byaaj ka tareeka', [['month', 'Har shuru hua mahina'], ['day', 'Din ke hisaab se'], ['compound', 'Saal baad byaaj mool mein judta hai']]],
     min_months: 'Kam se kam mahine ka byaaj', overdue_months: 'Itne mahine baad "purani"',
     reminder: ['WhatsApp message ({name} {no} {item} {due} {interest} {shop})', 'area'] }],
-  rules: ['Niyam (CA se confirm karke)', { cash_limit: ['Cash limit ₹ (ek aadmi, ek din; is se kam lena)', 'money'], pan_limit: ['Is ₹ se bade bill par PAN zaroori', 'money'], staff_discount_limit: ['Staff ka max discount ₹ per bill', 'money'], edit_days: 'Owner bill / voucher / payment kitne din tak badal ya delete kar sake' }],
+  rules: ['Niyam (CA se confirm karke)', { cash_limit: ['Cash limit ₹ (ek aadmi, ek din; is se kam lena)', 'money'], pan_limit: ['Is ₹ se bade bill par PAN zaroori', 'money'], staff_discount_limit: ['Staff ka max discount ₹ per bill', 'money'] }],
 };
 // Owner: all shop settings in one form (built from SETTING_FIELDS above).
 async function settings() {

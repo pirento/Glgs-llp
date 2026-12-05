@@ -3,7 +3,7 @@
 import express from 'express';
 import { q, one, pool, tx, audit, getSettings } from '../../shared/db.js';
 import { aging, girviInterest, toPaise, toMg, toBp, karigarBalance } from '../../shared/calc.js';
-import { h, bad, owner, todayIST, addDays, MODES_IN, MOBILE, editable, tooOld, sureDelete } from '../../shared/http.js';
+import { h, bad, owner, todayIST, addDays, MODES_IN, MOBILE, sureDelete } from '../../shared/http.js';
 import { upsertParty, openBills, cashToday, udhaarList } from '../../shared/khata.js';
 import { importRows, importTemplate } from './importer.js';
 
@@ -93,7 +93,7 @@ async function khataPayment(c, id) {
   if (!p || !l) throw bad('Ye khata payment nahi mila (bill ya voucher ka paisa us bill / voucher ko badal kar theek karo)', 404);
   return { p, l };
 }
-// Owner: correct amount, mode or note of a khata payment within the edit window.
+// Owner: correct amount, mode or note of a khata payment, any day.
 r.put('/api/payments/:id', owner, h(async (req, res) => {
   const amount = toPaise(req.body.amount), mode = req.body.mode, note = String(req.body.note || '').trim().slice(0, 200);
   if (!(amount > 0)) throw bad('Amount sahi bharo');
@@ -101,7 +101,6 @@ r.put('/api/payments/:id', owner, h(async (req, res) => {
   const settings = await getSettings();
   await tx(async c => {
     const { p, l } = await khataPayment(c, req.params.id);
-    if (!editable(p.date, settings.rules.edit_days)) throw bad(tooOld(settings.rules.edit_days));
     if (p.invoice_id) { // still not more than what was open on that bill
       const b = await one(`SELECT i.udhaar - COALESCE((SELECT SUM(credit) FROM ledger WHERE invoice_id=i.id AND ref_type='payment' AND id<>?),0) open_amount FROM invoices i WHERE i.id=?`, [l.id, p.invoice_id], c);
       if (b && amount > Number(b.open_amount)) throw bad(`Is bill par sirf ₹${(Number(b.open_amount) / 100).toFixed(2)} baaki tha`);
@@ -120,10 +119,8 @@ r.put('/api/payments/:id', owner, h(async (req, res) => {
 // Owner: delete a khata payment entered by mistake (DELETE typed). The audit log keeps a copy.
 r.delete('/api/payments/:id', owner, h(async (req, res) => {
   sureDelete(req.body);
-  const settings = await getSettings();
   await tx(async c => {
     const { p, l } = await khataPayment(c, req.params.id);
-    if (!editable(p.date, settings.rules.edit_days)) throw bad(tooOld(settings.rules.edit_days));
     await q('DELETE FROM ledger WHERE id=?', [l.id], c);
     await q('DELETE FROM payments WHERE id=?', [p.id], c);
     await audit(req.user.id, 'payment_delete', 'payment', l.ref_no, { payment: p, ledger: l }, c);

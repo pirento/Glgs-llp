@@ -93,7 +93,7 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 
 ## Naye kaam
 
-- **Badlo (edit) aur Delete (sirf owner)**: bill, quotation, kharid voucher, party khate ka payment aur stock ka saamaan. Bill / voucher / payment uski tareekh se **3 din tak** badal ya delete ho sakta hai (Settings → Niyam se din badlo). Badalne par number aur tareekh wahi rehte hain, aur payment, khata aur stock naye bill ke hisaab se apne aap theek ho jaate hain; bill par "Badla gaya" likha aata hai.
+- **Badlo (edit) aur Delete (sirf owner)**: bill, quotation, kharid voucher, party khate ka payment aur stock ka saamaan. Kitna bhi purana ho, **kabhi bhi** badal ya delete ho sakta hai (koi din ki limit nahi). Cancel bhi kisi bhi din ho sakta hai. Badalne par number aur tareekh wahi rehte hain, aur payment, khata aur stock naye bill ke hisaab se apne aap theek ho jaate hain; bill par "Badla gaya" likha aata hai.
 - **Delete do baar puchhta hai**: pehle "Haan / Nahi", phir **DELETE** likhna padta hai. Delete ke saath us bill ka paisa, khata aur stock entry bhi hat jaati hai; poori copy Audit log mein rehti hai. Wapsi (credit note) wala bill delete nahi hota. Bill par baad mein khate se payment aaya ho to pehle wo payment hatao. Party tabhi delete hoti hai jab uski koi entry na ho (naam / mobile kabhi bhi badal sakte ho). Bika hua stock uske bill se theek hota hai.
 
 - **Phone par chalta hai**: upar "Menu" button, bill ki har line phone par card jaisi, tables side mein scroll.

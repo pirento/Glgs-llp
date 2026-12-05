@@ -103,7 +103,7 @@ export const DEFAULT_SETTINGS = {
   udhaar: { due_days: 30, remind_every_days: 7,
     reminder: 'Namaste {name} ji, {shop} mein aapka ₹{amount} baaki hai ({days} din se). Kripya jald jama karein. UPI: {upi}. Dhanyavaad!',
     promise_reminder: 'Namaste {name} ji, aapne {promise_date} tak ₹{promise_amount} jama karne ka vaada kiya tha. {shop} mein abhi ₹{amount} baaki hai. Kripya aaj jama karein. UPI: {upi}. Dhanyavaad!' },
-  rules: { cash_limit: 20000000, pan_limit: 20000000, staff_discount_limit: 100000, edit_days: 3 },
+  rules: { cash_limit: 20000000, pan_limit: 20000000, staff_discount_limit: 100000 },
 };
 
 export async function getSettings() {

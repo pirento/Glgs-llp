@@ -6,7 +6,7 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { q, one, tx, audit, nextNumber, getSettings, rateMap } from '../../shared/db.js';
 import { computeBill, oldLine, toPaise, toMg, fyLabel, upiLink, inWords, GOLD_PURITIES, SILVER_PURITIES } from '../../shared/calc.js';
-import { h, bad, owner, todayIST, addDays, MOBILE, MODES_IN, editable, tooOld, sureDelete } from '../../shared/http.js';
+import { h, bad, owner, todayIST, addDays, MOBILE, MODES_IN, sureDelete } from '../../shared/http.js';
 import { upsertParty, cashToday } from '../../shared/khata.js';
 
 const r = express.Router();
@@ -123,7 +123,7 @@ async function createBill(body, user, extra = {}) {
   });
 }
 
-// Owner: change a saved bill or quotation (customer, gehne, purana gold, payment) within the edit window.
+// Owner: change a saved bill or quotation (customer, gehne, purana gold, payment), any day.
 // Number and date stay the same; the bill's own payments, khata and stock entries are written again from the new bill.
 // Payments taken later in the khata stay, so the new udhaar may not be less than them.
 r.put('/api/bills/:id', owner, h(async (req, res) => {
@@ -134,7 +134,6 @@ r.put('/api/bills/:id', owner, h(async (req, res) => {
     const b = await one('SELECT * FROM invoices WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!b || b.status !== 'active') throw bad('Sirf chalu bill / quotation badal sakte hain (cancel, wapsi ya invoice bani quotation nahi)');
     const isInv = b.kind === 'invoice', date = String(b.date).slice(0, 10);
-    if (isInv && !editable(date, settings.rules.edit_days)) throw bad(tooOld(settings.rules.edit_days));
     const later = isInv ? await laterPaid(c, b.id) : 0;
     if (later > calc.udhaar) throw bad(`Is bill par baad mein ₹${(later / 100).toFixed(2)} jama ho chuka hai, naya udhaar usse kam nahi ho sakta. Pehle party khate se wo payment hatao ya badlo.`);
     if (isInv) await removeBillEntries(c, b.id);
@@ -157,12 +156,10 @@ r.put('/api/bills/:id', owner, h(async (req, res) => {
 // entries go with it; the audit log keeps a full copy. Not allowed with a credit note or with later khata payments.
 r.delete('/api/bills/:id', owner, h(async (req, res) => {
   sureDelete(req.body);
-  const settings = await getSettings();
   await tx(async c => {
     const b = await one('SELECT * FROM invoices WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!b) throw bad('Bill nahi mila', 404);
     if (b.status === 'returned') throw bad('Is bill ka credit note (wapsi) ban chuka hai, isliye delete nahi hoga');
-    if (b.kind === 'invoice' && !editable(b.date, settings.rules.edit_days)) throw bad(tooOld(settings.rules.edit_days));
     if (await laterPaid(c, b.id)) throw bad('Is bill par baad mein payment aaya hai. Pehle party khate se wo payment hatao.');
     const copy = { bill: b, payments: await q('SELECT * FROM payments WHERE invoice_id=?', [b.id], c), ledger: await q('SELECT * FROM ledger WHERE invoice_id=?', [b.id], c) };
     await q('DELETE FROM payments WHERE invoice_id=?', [b.id], c);
@@ -203,14 +200,13 @@ r.get('/api/bills/:id', h(async (req, res) => {
   res.json({ bill: b, payments, open, qr, words: inWords(Number(b.total)), settings, creditNote });
 }));
 
-// Owner: cancel a bill made by mistake on the same day (money and stock are reversed).
+// Owner: cancel a bill made by mistake, any day (money and stock are reversed, the bill stays as CANCELLED).
 r.post('/api/bills/:id/cancel', owner, h(async (req, res) => {
   const reason = String(req.body.reason || '').trim();
   if (!reason) throw bad('Cancel karne ka kaaran likho');
   await tx(async c => {
     const b = await one('SELECT * FROM invoices WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!b || b.status !== 'active') throw bad('Ye bill cancel nahi ho sakta');
-    if (b.kind === 'invoice' && String(b.date).slice(0, 10) !== todayIST()) throw bad('Sirf aaj ka bill cancel hota hai. Purane bill ke liye credit note banana padega.');
     const later = await one(`SELECT COUNT(*) n FROM ledger WHERE invoice_id=? AND ref_type='payment'`, [b.id], c);
     if (later.n) throw bad('Is bill par baad mein payment aa chuka hai. Pehle us payment ko sambhalo.');
     await q(`UPDATE invoices SET status='cancelled', cancel_reason=?, cancelled_by=?, cancelled_at=NOW() WHERE id=?`, [reason, req.user.id, b.id], c);
@@ -320,13 +316,12 @@ r.post('/api/purchases', h(async (req, res) => {
   });
   res.json(out);
 }));
-// Owner: change a voucher within the edit window (same number and date; payments and khata written again).
+// Owner: change a voucher, any day (same number and date; payments and khata written again).
 r.put('/api/purchases/:id', owner, h(async (req, res) => {
-  const { settings, seller, lines, total, pays, paid } = await checkPurchase(req.body, req.user);
+  const { seller, lines, total, pays, paid } = await checkPurchase(req.body, req.user);
   await tx(async c => {
     const p = await one('SELECT * FROM purchases WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!p || p.status !== 'active') throw bad('Sirf chalu voucher badal sakte hain');
-    if (!editable(p.date, settings.rules.edit_days)) throw bad(tooOld(settings.rules.edit_days));
     await removePurchaseEntries(c, p);
     const partyId = await upsertParty(seller, c);
     await q(`UPDATE purchases SET party_id=?, name=?, mobile=?, id_last4=?, test_method=?, data=?, total=?, edited_at=NOW(), edited_by=? WHERE id=?`,
@@ -339,11 +334,9 @@ r.put('/api/purchases/:id', owner, h(async (req, res) => {
 // Owner: delete a voucher for good (DELETE typed). Payments and khata go with it; the audit log keeps a copy.
 r.delete('/api/purchases/:id', owner, h(async (req, res) => {
   sureDelete(req.body);
-  const settings = await getSettings();
   await tx(async c => {
     const p = await one('SELECT * FROM purchases WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!p) throw bad('Voucher nahi mila', 404);
-    if (!editable(p.date, settings.rules.edit_days)) throw bad(tooOld(settings.rules.edit_days));
     await removePurchaseEntries(c, p);
     await q('DELETE FROM purchases WHERE id=?', [p.id], c);
     await audit(req.user.id, 'purchase_delete', 'purchase', p.number, { purchase: p }, c);
@@ -357,7 +350,6 @@ r.post('/api/purchases/:id/cancel', owner, h(async (req, res) => {
   await tx(async c => {
     const p = await one('SELECT * FROM purchases WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!p || p.status !== 'active') throw bad('Ye voucher cancel nahi ho sakta');
-    if (String(p.date).slice(0, 10) !== todayIST()) throw bad('Sirf aaj ka voucher cancel hota hai');
     const data = typeof p.data === 'string' ? JSON.parse(p.data) : p.data;
     const paid = data.payments.reduce((s, x) => s + x.amount, 0);
     await q(`UPDATE purchases SET status='cancelled' WHERE id=?`, [p.id], c);

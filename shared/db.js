@@ -17,6 +17,8 @@ export const pool = mysql.createPool({
   // Cloud MySQL (TiDB Cloud, Aiven, PlanetScale...) needs an encrypted connection: DB_SSL=true
   ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
 });
+// NOW(), CURDATE() and created_at must be shop time (IST) even when the DB server runs on UTC (TiDB Cloud, most clouds).
+pool.pool.on('connection', c => c.query("SET time_zone='+05:30'"));
 
 export const q = async (sql, params = [], conn = pool) => (await conn.query(sql, params))[0];
 export const one = async (sql, params, conn) => (await q(sql, params, conn))[0];

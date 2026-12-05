@@ -109,6 +109,21 @@ CREATE TABLE IF NOT EXISTS stock (
   id INT AUTO_INCREMENT PRIMARY KEY, huid VARCHAR(6) NULL UNIQUE,
   metal ENUM('gold','silver') NOT NULL, purity VARCHAR(10) NOT NULL, item VARCHAR(120) NOT NULL,
   pcs INT NOT NULL DEFAULT 1, gross_mg INT NOT NULL, less_mg INT NOT NULL DEFAULT 0, net_mg INT NOT NULL,
-  note VARCHAR(255) DEFAULT '', status ENUM('in','sold','out') NOT NULL DEFAULT 'in', invoice_id INT NULL,
+  note VARCHAR(255) DEFAULT '', status ENUM('in','sold','out','approval') NOT NULL DEFAULT 'in', invoice_id INT NULL,
+  approval_name VARCHAR(120) DEFAULT '', approval_mobile VARCHAR(10) DEFAULT '', approval_date DATE NULL,
   user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (status)
+);
+
+-- Karigar (goldsmith) khata: metal given and taken back by fine weight, labour owed in paise.
+CREATE TABLE IF NOT EXISTS karigars (
+  id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120) NOT NULL, mobile VARCHAR(10) DEFAULT '', note VARCHAR(255) DEFAULT '',
+  active TINYINT NOT NULL DEFAULT 1, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS karigar_txn (
+  id INT AUTO_INCREMENT PRIMARY KEY, karigar_id INT NOT NULL, date DATE NOT NULL,
+  kind ENUM('issue','receive','pay') NOT NULL, metal ENUM('gold','silver') NULL, item VARCHAR(120) DEFAULT '',
+  gross_mg INT NOT NULL DEFAULT 0, purity_bp INT NOT NULL DEFAULT 0, fine_mg INT NOT NULL DEFAULT 0, wastage_mg INT NOT NULL DEFAULT 0,
+  labour BIGINT NOT NULL DEFAULT 0, amount BIGINT NOT NULL DEFAULT 0, mode VARCHAR(12) DEFAULT '', payment_id INT NULL,
+  note VARCHAR(255) DEFAULT '', cancelled TINYINT NOT NULL DEFAULT 0, user_id INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (karigar_id)
 );

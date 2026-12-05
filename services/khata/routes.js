@@ -1,7 +1,7 @@
 import express from 'express';
 import { q, one, pool, tx, audit, getSettings } from '../../shared/db.js';
-import { aging, girviInterest, toPaise } from '../../shared/calc.js';
-import { h, bad, owner, todayIST, MODES_IN } from '../../shared/http.js';
+import { aging, girviInterest, toPaise, toMg, toBp, karigarBalance } from '../../shared/calc.js';
+import { h, bad, owner, todayIST, MODES_IN, MOBILE } from '../../shared/http.js';
 import { upsertParty, openBills, cashToday, udhaarList } from '../../shared/khata.js';
 import { importRows, importTemplate } from './importer.js';
 
@@ -159,6 +159,73 @@ r.post('/api/import/batches/:id/undo', owner, h(async (req, res) => {
     await q(b.kind === 'udhaar' ? 'DELETE FROM ledger WHERE import_batch=?' : 'DELETE FROM girvi WHERE import_batch=?', [b.id], c);
     await q('UPDATE import_batches SET undone=1 WHERE id=?', [b.id], c);
     await audit(req.user.id, 'import_undo', 'import', b.id, { kind: b.kind, rows: b.rows_count }, c);
+  });
+  res.json({ ok: true });
+}));
+
+// ---------- karigar khata ----------
+r.get('/api/karigar', h(async (req, res) => {
+  const ks = await q('SELECT * FROM karigars ORDER BY active DESC, name');
+  const tx = await q('SELECT karigar_id, kind, metal, fine_mg, wastage_mg, labour, amount, cancelled FROM karigar_txn');
+  res.json(ks.map(k => ({ ...k, ...karigarBalance(tx.filter(t => t.karigar_id === k.id)) })));
+}));
+r.post('/api/karigar', h(async (req, res) => {
+  const name = String(req.body.name || '').trim(), mobile = String(req.body.mobile || '').trim();
+  if (!name) throw bad('Karigar ka naam likho');
+  if (mobile && !MOBILE.test(mobile)) throw bad('Mobile 10 ank ka hona chahiye');
+  const ins = await q('INSERT INTO karigars (name, mobile, note) VALUES (?,?,?)', [name, mobile, String(req.body.note || '').slice(0, 250)]);
+  await audit(req.user.id, 'karigar_create', 'karigar', ins.insertId, { name, mobile });
+  res.json({ id: ins.insertId });
+}));
+r.get('/api/karigar/:id', h(async (req, res) => {
+  const k = await one('SELECT * FROM karigars WHERE id=?', [req.params.id]);
+  if (!k) throw bad('Karigar nahi mila', 404);
+  const txns = await q('SELECT t.*, u.name staff FROM karigar_txn t JOIN users u ON u.id=t.user_id WHERE karigar_id=? ORDER BY t.date, t.id', [k.id]);
+  res.json({ karigar: k, txns, balance: karigarBalance(txns) });
+}));
+// issue: metal diya · receive: gehna/metal wapas (+ wastage chhoot, + majdoori) · pay: majdoori ka paisa diya
+r.post('/api/karigar/:id/txn', h(async (req, res) => {
+  const b = req.body, kind = b.kind;
+  if (!['issue', 'receive', 'pay'].includes(kind)) throw bad('Entry ka type galat hai');
+  const k = await one('SELECT * FROM karigars WHERE id=?', [req.params.id]);
+  if (!k) throw bad('Karigar nahi mila', 404);
+  const row = { metal: null, item: String(b.item || '').trim().slice(0, 120), gross_mg: 0, purity_bp: 0, fine_mg: 0, wastage_mg: 0, labour: 0, amount: 0, mode: '' };
+  if (kind === 'pay') {
+    row.amount = toPaise(b.amount); row.mode = b.mode;
+    if (!(row.amount > 0)) throw bad('Kitna paisa diya, likho');
+    if (!MODES_IN.includes(row.mode)) throw bad('Mode galat hai');
+  } else {
+    if (!['gold', 'silver'].includes(b.metal)) throw bad('Metal galat hai');
+    row.metal = b.metal; row.gross_mg = toMg(b.gross); row.purity_bp = toBp(b.purity);
+    if (!(row.gross_mg > 0)) throw bad('Weight likho');
+    if (!(row.purity_bp > 0 && row.purity_bp <= 10000)) throw bad('Purity % likho (jaise 99.5, 91.6)');
+    row.fine_mg = Math.round(row.gross_mg * row.purity_bp / 10000);
+    if (kind === 'receive') {
+      row.wastage_mg = toMg(b.wastage); row.labour = toPaise(b.labour);
+      if (row.wastage_mg < 0 || row.labour < 0) throw bad('Wastage / majdoori minus nahi ho sakti');
+    }
+  }
+  const date = todayIST(), note = String(b.note || '').slice(0, 250);
+  const id = await tx(async c => {
+    let paymentId = null;
+    if (kind === 'pay') paymentId = (await q('INSERT INTO payments (date, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?)',
+      [date, 'out', row.mode, row.amount, `Karigar ${k.name}: majdoori`, req.user.id], c)).insertId;
+    const ins = await q(`INSERT INTO karigar_txn (karigar_id, date, kind, metal, item, gross_mg, purity_bp, fine_mg, wastage_mg, labour, amount, mode, payment_id, note, user_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [k.id, date, kind, row.metal, row.item, row.gross_mg, row.purity_bp, row.fine_mg, row.wastage_mg, row.labour, row.amount, row.mode, paymentId, note, req.user.id], c);
+    await audit(req.user.id, 'karigar_' + kind, 'karigar', k.id, { ...row, note }, c);
+    return ins.insertId;
+  });
+  res.json({ id });
+}));
+r.post('/api/karigar/txn/:id/cancel', owner, h(async (req, res) => {
+  const reason = String(req.body.reason || '').trim();
+  if (!reason) throw bad('Galat entry hatane ka kaaran likho');
+  await tx(async c => {
+    const t = await one('SELECT * FROM karigar_txn WHERE id=? FOR UPDATE', [req.params.id], c);
+    if (!t || t.cancelled) throw bad('Ye entry hat nahi sakti');
+    await q('UPDATE karigar_txn SET cancelled=1, note=CONCAT(note, ?) WHERE id=?', [` | Hataya: ${reason}`.slice(0, 250), t.id], c);
+    if (t.payment_id) await q('UPDATE payments SET cancelled=1 WHERE id=?', [t.payment_id], c);
+    await audit(req.user.id, 'karigar_txn_cancel', 'karigar', t.karigar_id, { txn: t.id, reason }, c);
   });
   res.json({ ok: true });
 }));

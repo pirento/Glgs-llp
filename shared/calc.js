@@ -177,3 +177,17 @@ export function girviInterest({ principal, rateBp, from, to, method = 'month', m
   } else interest = divRound(BigInt(principal) * BigInt(rateBp) * BigInt(months), 10000);
   return { months, days, interest, due: principal + interest - paid };
 }
+
+// Karigar balance from his entries. metal: fine mg the karigar still holds (issue minus received fine and allowed wastage).
+// money: paise the shop owes him (labour minus payments).
+export function karigarBalance(txns) {
+  const b = { gold_mg: 0, silver_mg: 0, money: 0 };
+  for (const t of txns) {
+    if (t.cancelled) continue;
+    const k = t.metal === 'silver' ? 'silver_mg' : 'gold_mg';
+    if (t.kind === 'issue') b[k] += Number(t.fine_mg);
+    else if (t.kind === 'receive') { b[k] -= Number(t.fine_mg) + Number(t.wastage_mg); b.money += Number(t.labour); }
+    else if (t.kind === 'pay') b.money -= Number(t.amount);
+  }
+  return b;
+}

@@ -47,6 +47,9 @@ async function upgrade() {
   }
   if (!String((await col('invoices', 'status')).ct).includes('returned'))
     await q(`ALTER TABLE invoices MODIFY status ENUM('active','cancelled','converted','returned') NOT NULL DEFAULT 'active'`);
+  if (!String((await col('stock', 'status')).ct).includes('approval'))
+    await q(`ALTER TABLE stock MODIFY status ENUM('in','sold','out','approval') NOT NULL DEFAULT 'in',
+      ADD COLUMN approval_name VARCHAR(120) DEFAULT '', ADD COLUMN approval_mobile VARCHAR(10) DEFAULT '', ADD COLUMN approval_date DATE NULL`);
 }
 
 export const audit = (userId, action, entity, entityId, detail, conn) =>

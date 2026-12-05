@@ -90,7 +90,7 @@ async function createBill(body, user, extra = {}) {
       }
     }
     if (kind === 'invoice') for (const l of calc.lines) if (l.huid) // stock register: this piece is sold now
-      await q(`UPDATE stock SET status='sold', invoice_id=? WHERE huid=? AND status='in'`, [id, String(l.huid).toUpperCase()], c);
+      await q(`UPDATE stock SET status='sold', invoice_id=? WHERE huid=? AND status IN ('in','approval')`, [id, String(l.huid).toUpperCase()], c);
     await audit(user.id, kind === 'invoice' ? 'invoice_create' : 'quotation_create', kind, number, { total: calc.total, udhaar: calc.udhaar }, c);
     return { id, number };
   });
@@ -252,16 +252,17 @@ r.get('/api/purchases/:id', h(async (req, res) => {
 
 // ---------- stock register ----------
 r.get('/api/stock', h(async (req, res) => {
-  const st = ['in', 'sold', 'out'].includes(req.query.status) ? req.query.status : 'in', s = `%${req.query.q || ''}%`;
+  const st = ['in', 'sold', 'out', 'approval'].includes(req.query.status) ? req.query.status : 'in', s = `%${req.query.q || ''}%`;
   const rows = await q(`SELECT s.*, i.number bill_no FROM stock s LEFT JOIN invoices i ON i.id=s.invoice_id
-    WHERE s.status=? AND (s.item LIKE ? OR s.huid LIKE ? OR s.purity LIKE ?) ORDER BY s.id DESC LIMIT 1000`, [st, s, s, s]);
+    WHERE s.status=? AND (s.item LIKE ? OR s.huid LIKE ? OR s.purity LIKE ? OR s.approval_name LIKE ? OR s.approval_mobile LIKE ?) ORDER BY s.id DESC LIMIT 1000`, [st, s, s, s, s, s]);
   const summary = await q(`SELECT metal, purity, COUNT(*) n, SUM(pcs) pcs, SUM(gross_mg) gross_mg, SUM(net_mg) net_mg FROM stock WHERE status='in' GROUP BY metal, purity ORDER BY metal, purity`);
-  res.json({ rows, summary });
+  const approval = await one(`SELECT COUNT(*) n, COALESCE(SUM(net_mg),0) net_mg FROM stock WHERE status='approval'`);
+  res.json({ rows, summary, approval });
 }));
 r.get('/api/stock/huid/:huid', h(async (req, res) => {
   const it = await one(`SELECT * FROM stock WHERE huid=?`, [String(req.params.huid).toUpperCase()]);
   if (!it) throw bad('Is HUID ka saamaan stock mein nahi hai', 404);
-  if (it.status !== 'in') throw bad(`Ye HUID ${it.status === 'sold' ? 'bik chuka hai' : 'stock se bahar hai'}`, 409);
+  if (!['in', 'approval'].includes(it.status)) throw bad(`Ye HUID ${it.status === 'sold' ? 'bik chuka hai' : 'stock se bahar hai'}`, 409);
   res.json(it);
 }));
 r.post('/api/stock', h(async (req, res) => {
@@ -285,6 +286,30 @@ r.post('/api/stock/:id/out', owner, h(async (req, res) => {
   if (!u.affectedRows) throw bad('Ye saamaan stock mein nahi hai');
   await audit(req.user.id, 'stock_out', 'stock', req.params.id, { note });
   res.json({ ok: true });
+}));
+
+// Approval: a piece goes home with a customer to show the family. It comes back, or gets billed by its HUID.
+r.post('/api/stock/:id/approval', h(async (req, res) => {
+  const name = String(req.body.name || '').trim(), mobile = String(req.body.mobile || '').trim();
+  if (!name || !MOBILE.test(mobile)) throw bad('Approval par dene ke liye naam aur 10 ank ka mobile zaroori hai');
+  const u = await q(`UPDATE stock SET status='approval', approval_name=?, approval_mobile=?, approval_date=? WHERE id=? AND status='in'`, [name, mobile, todayIST(), req.params.id]);
+  if (!u.affectedRows) throw bad('Ye saamaan dukaan mein nahi hai');
+  await audit(req.user.id, 'stock_approval', 'stock', req.params.id, { name, mobile });
+  res.json({ ok: true });
+}));
+r.post('/api/stock/:id/back', h(async (req, res) => {
+  const u = await q(`UPDATE stock SET status='in', approval_name='', approval_mobile='', approval_date=NULL WHERE id=? AND status='approval'`, [req.params.id]);
+  if (!u.affectedRows) throw bad('Ye saamaan approval par nahi hai');
+  await audit(req.user.id, 'stock_approval_back', 'stock', req.params.id, {});
+  res.json({ ok: true });
+}));
+// Tag labels: QR holds the HUID, so a scanner types it straight into the bill's HUID box.
+r.get('/api/stock/labels', h(async (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map(Number).filter(n => n > 0).slice(0, 200);
+  if (!ids.length) throw bad('Kaunse saamaan ka label, chuno');
+  const rows = await q(`SELECT id, huid, metal, purity, item, pcs, gross_mg, less_mg, net_mg FROM stock WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY id`, ids);
+  for (const x of rows) x.qr = x.huid ? await QRCode.toDataURL(x.huid, { margin: 0, width: 120 }) : null;
+  res.json({ rows, shop: (await getSettings()).shop.name });
 }));
 
 export default r;

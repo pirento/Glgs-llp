@@ -89,11 +89,16 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 - **Wapsi / credit note**: purane bill par owner "Wapsi (credit note)" dabaye. CN/26-27/0001 number, GST report mein minus, khata aur stock wapas.
 - **Stock register (HUID)**: saamaan HUID ke saath jodo; bill mein HUID daalte hi details bhar jaati hain aur bill save hote hi "bik gaya". Cancel / wapsi par stock mein wapas. Reports mein "Stock" report.
 - **Settings**: cash/PAN/discount limit ab ₹ mein, GST % mein.
+- **Invoice preview**: naye bill mein "Invoice preview dekho" — save se pehle wahi invoice dikhta hai jo print hoga.
+- **Karigar khata**: karigar ko metal diya / gehna wapas aaya (fine weight, wastage chhoot) / majdoori di. Baaki fine gram aur majdoori apne aap; statement print. Galat entry owner hata sakta hai.
+- **Approval**: stock ka gehna customer ko ghar dikhane do (naam + mobile). "Wapas aaya" se stock mein; pasand aaye to bill mein HUID daalo, apne aap "bik gaya". WhatsApp yaad dilao.
+- **Stock label**: 50 x 25 mm tag par QR (HUID), weight, purity. Scanner se scan karo to HUID bill mein seedha aata hai.
+- **Phone par app**: Chrome mein site kholo → menu → "Add to Home screen / Install app". iPhone: Safari → Share → Add to Home Screen.
 
 ## Abhi kya nahi hai (plan ka phase 2/3 ya baad mein)
 
 - Report / reminder email apne aap bhejna (SMTP) abhi nahi hai.
-- Karigar khata, approval (gehna dikhane le jana), barcode printing, payment gateway, offline mode, auto email.
+- Payment gateway (Razorpay jaisa account chahiye), auto email (SMTP chahiye), bina internet ke bill banana (data hamesha server par rehta hai).
 - E-invoice IRN: GSP account aur turnover limit ke baad chahiye.
 - Aadha bill wapsi: abhi poora bill wapas hota hai; jo gehna customer rakhe uska naya bill banao.
 - Import sirf CSV leta hai (Excel se "Save as CSV").

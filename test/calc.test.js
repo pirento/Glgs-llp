@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg } from '../shared/calc.js';
+import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg, karigarBalance } from '../shared/calc.js';
 
 test('22K haar, no wastage on new gold: 1,09,747', () => {
   const b = computeBill({ lines: [{ metal: 'gold', purity: '22K', gross: '10.000', rate: 1000000, wastage: '2', making: '500', makingType: 'per_g', stone: '1500', hallmark: '50' }] });
@@ -70,4 +70,14 @@ test('girvi interest methods', () => {
   assert.equal(c.months, 14);
   assert.equal(c.interest, 960000 + 198400);
   assert.equal(girviInterest({ ...base, to: '2025-03-10', paid: 100000 }).due, 4060000);
+});
+
+test('karigar: 10 g 24K diya, 9.5 g fine + 0.3 g wastage wapas, labour 2000 me se 1500 diya', () => {
+  const b = karigarBalance([
+    { kind: 'issue', metal: 'gold', fine_mg: 10000 },
+    { kind: 'receive', metal: 'gold', fine_mg: 9500, wastage_mg: 300, labour: 200000 },
+    { kind: 'pay', amount: 150000 },
+    { kind: 'issue', metal: 'gold', fine_mg: 5000, cancelled: 1 },
+  ]);
+  assert.deepEqual(b, { gold_mg: 200, silver_mg: 0, money: 50000 });
 });

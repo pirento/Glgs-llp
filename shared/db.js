@@ -50,23 +50,26 @@ export const audit = (userId, action, entity, entityId, detail, conn) =>
   q('INSERT INTO audit (user_id, action, entity, entity_id, detail) VALUES (?,?,?,?,?)',
     [userId ?? null, action, entity || '', String(entityId ?? ''), typeof detail === 'string' ? detail : JSON.stringify(detail ?? '')], conn);
 
-// Next number in a per-financial-year series, e.g. SS/26-27/0001. Row lock prevents duplicates.
-export async function nextNumber(conn, prefix, fy) {
-  const series = `${prefix}/${fy}`;
+// Next number in a series, e.g. SS/26-27/0001 or 2026/061. Row lock prevents duplicates.
+// start: the owner can move the series forward (to continue old bill numbers), never back.
+export async function nextNumber(conn, series, { pad = 4, start = 1 } = {}) {
   await q('INSERT IGNORE INTO counters (series, n) VALUES (?, 0)', [series], conn);
   const row = await one('SELECT n FROM counters WHERE series=? FOR UPDATE', [series], conn);
-  await q('UPDATE counters SET n=? WHERE series=?', [row.n + 1, series], conn);
-  return `${series}/${String(row.n + 1).padStart(4, '0')}`;
+  const n = Math.max(row.n, Number(start) - 1 || 0) + 1;
+  await q('UPDATE counters SET n=? WHERE series=?', [n, series], conn);
+  return `${series}/${String(n).padStart(pad, '0')}`;
 }
 
 export const DEFAULT_SETTINGS = {
-  shop: { name: 'GLGS JEWELLERS LLP', tagline: 'Gold & Silver Jewellers', address: '', phone: '', email: 'glgs.jewellers.llp@gmail.com',
-    gstin: '', pan: '', llpin: '', state_name: 'Uttar Pradesh', state_code: '09', logo: '/logo.png' },
-  bank: { account_name: '', bank: '', account_no: '', ifsc: '', branch: '' },
+  shop: { name: 'GLGS JEWELLERS LLP', tagline: 'Gold & Silver Jewellers',
+    address: 'Ground floor C/O Ashish Soni Ahiradeeha, Po Piraila Narhariya, Shankarpur Hallaur', phone: '8881055593',
+    email: 'glgs.jewellers.llp@gmail.com', gstin: '09ABDFG6188P1ZJ', pan: 'ABDFG6188P', llpin: '', state_name: 'Uttar Pradesh', state_code: '09', logo: '/logo.svg' },
+  bank: { account_name: 'GLGS JEWELLERS LLP', bank: 'State Bank of India', account_no: '44986233640', ifsc: 'SBIN0003821', branch: 'Dist. Basti, Uttar Pradesh' },
   upi: { id: '', payee: '', qr: true },
   gst: { rate_bp: 300, hsn_gold: '711319', hsn_silver: '711311' },
   oldgold: { default_cut_type: 'pct', default_cut: '2', default_test: 'XRF' },
-  bill: { invoice_prefix: 'SS', quotation_prefix: 'QT', purchase_prefix: 'PV', quotation_valid_days: 3,
+  // number_style 'year' = 2026/061 (financial-year start / serial), 'prefix' = SS/26-27/0001
+  bill: { number_style: 'year', invoice_start: 1, invoice_prefix: 'SS', quotation_prefix: 'QT', purchase_prefix: 'PV', quotation_valid_days: 3,
     format: 'a4',
     declaration: 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.',
     terms: [
@@ -75,6 +78,7 @@ export const DEFAULT_SETTINGS = {
       'Exchange par us din ka rate lagega. Making, stone aur hallmark charge wapas nahi hote. GST niyam ke hisaab se.',
       'Purane gold ki value testing (XRF / kasauti) ke baad net weight aur purity par, wastage/cut kaat kar.',
       'Saare vivad sirf apne zile ke nyayalay mein.',
+      'Thank you for doing business with us.',
     ].join('\n'),
     assurance: [
       'Shuddhta (purity) ki guarantee: bill par likhi karat ke hisaab se.',

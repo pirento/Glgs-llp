@@ -74,7 +74,9 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 
 **Roles:** owner (sab kuch), staff (bill, quotation, payment, voucher; rate board ka hi rate, discount limit tak), CA (sirf dekhna aur report).
 
-**Bill aur print:** invoice A4 ke ek page par (logo, GSTIN/PAN/LLPIN, HUID, invoice summary + settlement, UPI QR, bank), dusre page par terms aur assurance (Settings → Bill format se badlo). Screen par rang, print black & white printer ke liye saaf (fill nahi, logo grey). 80mm thermal bhi.
+**Bill number:** default `2026/061` jaisa (financial year / number). Purane bill ke aage chalana ho to Settings → Bill format → "Agla bill number" (jaise 62).
+
+**Bill aur print:** invoice A4 ke ek page par purane GLGS bill jaisa box wala format (logo, GSTIN, Bill To, HUID items, rakam shabdon mein, Sub total/GST/Total/Received/Balance, bank + UPI QR, terms, signatory), dusre page par "Hamara bharosa" (Settings → Bill format se badlo). Screen par rang, print black & white printer ke liye saaf (fill nahi, logo grey). 80mm thermal bhi.
 
 **Hisaab ke niyam:** naye gehne par wastage nahi: taxable = metal + making + stone + hallmark − discount; 3% GST (same state CGST+SGST, doosra state IGST); total nearest rupee; purana gold = net × purity × 24K rate × (1 − wastage/cut%) ya (net − gram cut) × purity. HSN default gold 711319, chandi 711311 (Settings → GST).
 

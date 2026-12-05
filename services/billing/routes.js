@@ -65,7 +65,9 @@ async function createBill(body, user, extra = {}) {
         throw bad('Ek aadmi se ek din mein ₹2 lakh ya zyada cash nahi le sakte (269ST). Baaki UPI/bank se lo.');
     }
     const fy = fyLabel(date);
-    const number = await nextNumber(c, kind === 'quotation' ? settings.bill.quotation_prefix : settings.bill.invoice_prefix, fy);
+    const B = settings.bill, yearStyle = kind === 'invoice' && B.number_style === 'year';
+    const number = yearStyle ? await nextNumber(c, '20' + fy.slice(0, 2), { pad: 3, start: B.invoice_start })
+      : await nextNumber(c, `${kind === 'quotation' ? B.quotation_prefix : B.invoice_prefix}/${fy}`, kind === 'invoice' ? { start: B.invoice_start } : {});
     const dueDate = calc.udhaar > 0 ? (body.due_date || addDays(date, Number(settings.udhaar.due_days) || 30)) : null;
     const validDays = kind === 'quotation' ? Number(body.valid_days || settings.bill.quotation_valid_days) : 0;
     const data = { input: { lines: body.lines, oldLines: body.oldLines || [], customer: cust, note: body.note || '' }, calc, interState: input.interState };
@@ -171,7 +173,7 @@ r.post('/api/purchases', h(async (req, res) => {
   const out = await tx(async c => {
     const partyId = await upsertParty({ name, mobile, address }, c);
     const date = todayIST();
-    const number = await nextNumber(c, settings.bill.purchase_prefix, fyLabel(date));
+    const number = await nextNumber(c, `${settings.bill.purchase_prefix}/${fyLabel(date)}`);
     const r = await q('INSERT INTO purchases (number, date, party_id, name, mobile, id_last4, test_method, data, total, user_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
       [number, date, partyId, name, mobile, id_last4, test_method, JSON.stringify({ lines, payments: pays }), total, req.user.id], c);
     for (const p of pays) await q('INSERT INTO payments (date, party_id, purchase_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?,?)',

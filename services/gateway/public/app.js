@@ -116,6 +116,8 @@ async function route() {
 }
 
 // ---------------- dashboard ----------------
+// Short rupees for chart labels: ₹4.67L, ₹38.1K, ₹950.
+const shortRs = p => { const v = Number(p || 0) / 100; if (!v) return ''; if (v >= 1e5) return '₹' + +(v / 1e5).toFixed(2) + 'L'; if (v >= 1e3) return '₹' + +(v / 1e3).toFixed(1) + 'K'; return '₹' + Math.round(v); };
 async function dashboard() {
   const d = await api('/api/dashboard');
   const modeIn = m => d.modes.filter(x => x.mode === m && x.direction === 'in').reduce((s, x) => s + Number(x.amt), 0);
@@ -126,35 +128,47 @@ async function dashboard() {
   const days = Array.from({ length: 7 }, (_, i) => new Date(new Date(d.date).getTime() - (6 - i) * 864e5).toISOString().slice(0, 10));
   const week = days.map(x => ({ date: x, ...(d.week.find(w => w.date === x) || { n: 0, total: 0 }) }));
   const max = Math.max(1, ...week.map(w => Number(w.total)));
-  const wd = x => new Date(x + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' });
+  const weekTotal = week.reduce((s, w) => s + Number(w.total), 0), weekBills = week.reduce((s, w) => s + Number(w.n), 0);
+  const wd = x => new Date(x + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' });
   const order = r => (r.metal === 'gold' ? 0 : 10) + [...GOLD_PURITIES, ...SILVER_PURITIES].indexOf(r.purity);
-  main.innerHTML = `<div class="top"><div><p class="muted" style="margin:0">${hello}, ${esc(ME.name)} · ${new Date(d.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+  const lastRate = d.rates.map(r => String(r.updated_at)).sort().pop();
+  const otherIn = modeIn('upi') + modeIn('card') + modeIn('bank') + modeIn('cheque'), a = d.advance;
+  const stat = (label, value, small, cls = '') => `<div class="dstat ${cls}"><span>${label}</span><b>${value}</b><small>${small}</small></div>`;
+  main.innerHTML = `<div class="dash">
+    <div class="top"><div><p class="muted" style="margin:0">${hello}, ${esc(ME.name)} · ${new Date(d.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
       <h1>Aaj ka hisaab</h1></div><div class="toolbar">${canWrite() ? '<a class="btn primary" href="#/new/invoice">+ Naya bill</a><a class="btn" href="#/new/quotation">Quotation</a><a class="btn" href="#/new/purchase">Purana gold kharid</a>' : ''}</div></div>
     ${stale ? `<div class="banner">Aaj ka rate abhi update nahi hua. ${isOwner() ? '<a class="btn small primary" href="#/rates">Rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</div>` : ''}
-    <div class="grid g4" style="margin-bottom:16px">
-      <div class="kpi dark"><span>Aaj ki sale · ${d.sale.n} bill</span><b>₹${M(d.sale.total)}</b>${Number(d.sale.udhaar) ? `<small>Udhaar mein gaya ₹${M(d.sale.udhaar)}</small>` : '<small>&nbsp;</small>'}</div>
-      <div class="kpi"><span>Cash aaya</span><b>₹${M(modeIn('cash'))}</b><small>UPI/card/bank ₹${M(modeIn('upi') + modeIn('card') + modeIn('bank') + modeIn('cheque'))}</small></div>
-      <div class="kpi"><span>Purana gold/chandi aaya</span><b>${W(d.old.gold_mg)} g</b><small>fine gold · chandi ${W(d.old.silver_mg)} g · ₹${M(d.old.total)}</small></div>
-      <div class="kpi"><span>Kul udhaar baaki</span><b>₹${M(d.udhaarTotal)}</b><small>${d.overdue ? `<span class="tag bad">${d.overdue} overdue</span>` : 'Koi overdue nahi'}</small></div>
+    <div class="dstats">
+      ${stat(`Aaj ki sale · ${d.sale.n} bill`, '₹' + M(d.sale.total), Number(d.sale.udhaar) ? `Udhaar mein gaya ₹${M(d.sale.udhaar)}` : 'Koi udhaar nahi', 'sale')}
+      ${stat('Aaj paisa aaya', '₹' + M(modeIn('cash') + otherIn), `Cash ₹${M(modeIn('cash'))} · UPI/bank ₹${M(otherIn)}`, 'cash')}
+      ${stat('Purana gold / chandi aaya', `${W(d.old.gold_mg)} g`, `chandi ${W(d.old.silver_mg)} g · ₹${M(d.old.total)}`, 'old')}
+      ${stat('Kul udhaar baaki', '₹' + M(d.udhaarTotal), d.overdue ? `<a href="#/udhaar">${d.overdue} grahak overdue →</a>` : 'Koi overdue nahi', d.overdue ? 'due' : '')}
     </div>
-    <div class="grid g3" style="margin-bottom:16px">
-      <div class="card"><h2>Aaj ka rate (₹/gram)</h2>
-        ${d.rates.length ? `<div class="rates">${[...d.rates].sort((x, y) => order(x) - order(y)).map(r => `<div><span class="tag ${r.metal}">${r.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(r.purity)}</span><b>₹${M(r.paise_per_g)}</b></div>`).join('')}</div>`
-          : `<p>Rate board khaali hai. ${isOwner() ? '<a href="#/rates">Aaj ka rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</p>`}</div>
-      <div class="card"><h2>Pichhle 7 din ki sale</h2><div class="bars">${week.map(w => `<div class="bar-row"><span>${wd(w.date)}</span>
-        <div class="bar"><i style="width:${Math.round(Number(w.total) / max * 100)}%"></i></div><b>₹${M(w.total)}</b></div>`).join('')}</div></div>
-      <div class="card"><h2>Girvi</h2>
-        <div class="mini"><div><span>Chalu</span><b>${d.girvi.n}</b></div><div><span>Mool</span><b>₹${M(d.girvi.principal)}</b></div>
-          <div><span>Byaaj baaki</span><b>₹${M(d.girvi.interest)}</b></div><div><span>Purani (overdue)</span><b class="${d.girvi.old ? 'bad' : ''}">${d.girvi.old}</b></div></div>
-        <p style="margin:10px 0 0"><a href="#/girvi">Girvi kholo →</a> · Khuli quotation: ${d.openQuotes} · Aaj dukaan se gaya ₹${M(paidOut)}</p></div>
+    <div class="dgrid">
+      <section class="card"><div class="dhead"><h2>Aaj ka rate</h2>${lastRate ? `<small class="muted">${dmy(lastRate)} ${lastRate.slice(11, 16)}</small>` : ''}</div>
+        ${d.rates.length ? `<div class="rlist">${[...d.rates].sort((x, y) => order(x) - order(y)).map(r => `<div><span><i class="dot ${r.metal}"></i>${r.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(r.purity)}</span><b>₹${M(r.paise_per_g)}</b><small>/g</small></div>`).join('')}</div>
+          ${isOwner() ? '<p class="dlink"><a href="#/rates">Rate badlo →</a></p>' : ''}`
+          : `<p>Rate board khaali hai. ${isOwner() ? '<a href="#/rates">Aaj ka rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</p>`}</section>
+      <section class="card"><div class="dhead"><h2>Pichhle 7 din ki sale</h2><small class="muted">₹${M(weekTotal)} · ${weekBills} bill</small></div>
+        <div class="wk" role="list">${week.map((w, i) => `<div class="wk-col ${i === 6 ? 'on' : ''}" role="listitem" title="${wd(w.date)} ${dmy(w.date)}: ₹${M(w.total)} · ${w.n} bill">
+          <span class="wk-amt">${shortRs(w.total)}</span><i style="height:${Math.max(Number(w.total) ? 4 : 1, Math.round(Number(w.total) / max * 100))}%"></i>
+          <small>${i === 6 ? 'Aaj' : wd(w.date)}</small><span class="sr">${dmy(w.date)}: ₹${M(w.total)}, ${w.n} bill</span></div>`).join('')}</div></section>
+      <div class="dside">
+        <section class="card"><div class="dhead"><h2>Advance / rate fix</h2><a class="muted" href="#/advance">Kholo →</a></div>
+          <div class="mini"><div><span>Chalu advance</span><b>${a.n}</b></div><div><span>Bacha paisa</span><b>₹${M(a.left)}</b></div>
+            <div><span>Gold fix bacha</span><b>${W(a.gold_mg)} g</b></div><div><span>Chandi fix bacha</span><b>${W(a.silver_mg)} g</b></div></div>
+          ${a.expired ? `<p class="dlink"><span class="tag bad">${a.expired} ki rate fix tareekh nikli</span></p>` : ''}</section>
+        <section class="card"><div class="dhead"><h2>Girvi</h2><a class="muted" href="#/girvi">Kholo →</a></div>
+          <div class="mini"><div><span>Chalu</span><b>${d.girvi.n}</b></div><div><span>Mool</span><b>₹${M(d.girvi.principal)}</b></div>
+            <div><span>Byaaj baaki</span><b>₹${M(d.girvi.interest)}</b></div><div><span>Purani (overdue)</span><b class="${d.girvi.old ? 'bad' : ''}">${d.girvi.old}</b></div></div></section>
+      </div>
     </div>
     <div class="grid g2">
-      <div class="card"><h2>Sabse zaroori udhaar</h2>
-        ${table(['Party', 'Mobile', 'Baaki', 'Din'], d.topUdhaar.map(u => `<tr><td><a href="#/party/${u.id}">${esc(u.name)}</a>${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}</td><td>${esc(u.mobile)}</td><td class="n">₹${M(u.balance)}</td><td class="n">${u.oldestDays ?? ''}</td></tr>`), { num: [2, 3], empty: 'Kisi ka udhaar baaki nahi' })}
-        <p style="margin:10px 0 0"><a href="#/udhaar">Poori udhaar list →</a></p></div>
-      <div class="card"><h2>Haal ke bill</h2>
-        ${table(['Number', 'Customer', 'Total', ''], d.recent.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.customer_name || 'Cash')}</td><td class="n">₹${M(b.total)}</td><td>${b.kind === 'quotation' ? '<span class="tag">quotation</span>' : ''}${b.status !== 'active' ? ` <span class="tag">${esc(b.status)}</span>` : ''}</td></tr>`), { num: [2] })}</div>
-    </div>`;
+      <section class="card"><div class="dhead"><h2>Sabse zaroori udhaar</h2><a class="muted" href="#/udhaar">Poori list →</a></div>
+        ${table(['Grahak', 'Mobile', 'Baaki', 'Din'], d.topUdhaar.map(u => `<tr><td><a href="#/udhaar/${u.id}">${esc(u.name)}</a>${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}</td><td>${esc(u.mobile)}</td><td class="n">₹${M(u.balance)}</td><td class="n">${u.oldestDays ?? ''}</td></tr>`), { num: [2, 3], empty: 'Kisi ka udhaar baaki nahi' })}</section>
+      <section class="card"><div class="dhead"><h2>Haal ke bill</h2><small class="muted">Khuli quotation ${d.openQuotes} · aaj dukaan se gaya ₹${M(paidOut)}</small></div>
+        ${table(['Number', 'Customer', 'Total', ''], d.recent.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.customer_name || 'Cash')}</td><td class="n">₹${M(b.total)}</td><td>${b.kind === 'quotation' ? '<span class="tag">quotation</span>' : ''}${b.status !== 'active' ? ` <span class="tag">${esc(b.status)}</span>` : ''}</td></tr>`), { num: [2] })}</section>
+    </div></div>`;
 }
 
 // ---------------- rates ----------------
@@ -716,8 +730,9 @@ async function renderProfile(el, id) {
   const last = [...money].reverse().find(l => Number(l.credit) > 0);
   const advByNo = Object.fromEntries(d.advances.map(a => [a.number, a.id]));
   const counts = { open: d.openBills.length, bills: d.bills.length, jama: money.length, adv: d.advances.length };
-  let tab = sessionStorage.getItem('ptab') || (d.openBills.length ? 'open' : 'jama');
-  if (!PTABS[tab]) tab = 'jama';
+  // The open tab is remembered for this grahak only; another grahak starts on khule bill (or jama if none).
+  const saved = JSON.parse(sessionStorage.getItem('ptab') || '{}');
+  let tab = saved.id === p.id && PTABS[saved.tab] ? saved.tab : d.openBills.length ? 'open' : 'jama';
   const [netLabel, netCls] = net > 0 ? ['Lena hai (kul baaki)', 'due'] : net < 0 ? ['Dukaan par jama (advance)', 'plus'] : ['Hisaab barabar', ''];
 
   const panels = {
@@ -769,19 +784,19 @@ async function renderProfile(el, id) {
   wireDiary(p.id);
 
   const box = el.querySelector('#pbox');
-  const show = t => { tab = t; sessionStorage.setItem('ptab', t); el.querySelectorAll('.ptab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t)); el.querySelectorAll('.ppanel').forEach(x => { x.hidden = x.dataset.panel !== t; }); };
+  const show = t => { tab = t; sessionStorage.setItem('ptab', JSON.stringify({ id: p.id, tab: t })); el.querySelectorAll('.ptab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t)); el.querySelectorAll('.ppanel').forEach(x => { x.hidden = x.dataset.panel !== t; }); };
   const done = async msg => { await route(); flash(document.getElementById('pmsg'), msg, true); };
 
   // Jama (or money given by the shop): optional bill, "Poora" fills what is due.
   const jamaForm = (billId = '') => {
     box.innerHTML = `<form class="card" id="jf"><h2>Jama karo: ${esc(p.name)}</h2>
       <p class="muted" style="margin-top:0">Jitna aaya utna likho: thoda, aadha ya poora. Baaki turant kam hoga aur "Jama / payment" mein date ke saath dikhega.</p>
-      <div class="row">
-        <div><label for="jd">Kaunsa</label><select id="jd" name="direction">${opt('in', 'Grahak ne diya (jama)')}${opt('out', 'Dukaan ne diya')}</select></div>
+      <div class="grid g3 jgrid">
         <div><label for="ja">Kitna ₹</label><input id="ja" name="amount" inputmode="decimal" required></div>
         <div><label for="jm">Kaise</label><select id="jm" name="mode">${MODES.map(m => opt(m, MODE_NAME[m])).join('')}</select></div>
-        <div><label for="jb">Kis bill par</label><select id="jb" name="invoice_id">${opt('', 'Kul baaki par')}${d.openBills.map(b => opt(b.id, `${b.number} · baaki ₹${M(b.open_amount)}`, String(billId))).join('')}</select></div>
-        <div><label for="jn">Note</label><input id="jn" name="note" placeholder="jaise: beta de gaya"></div>
+        <div class="jdir"><label for="jb">Kis bill par</label><select id="jb" name="invoice_id">${opt('', 'Kul baaki par')}${d.openBills.map(b => opt(b.id, `${b.number} · baaki ₹${M(b.open_amount)}`, String(billId))).join('')}</select></div>
+        <div class="jdir"><label for="jd">Kaunsa</label><select id="jd" name="direction">${opt('in', 'Grahak ne diya (jama)')}${opt('out', 'Dukaan ne diya')}</select></div>
+        <div class="span2"><label for="jn">Note</label><input id="jn" name="note" placeholder="jaise: beta de gaya"></div>
       </div>
       <div class="toolbar" style="margin-top:10px"><button class="btn primary">Save</button><button type="button" class="btn" id="jfull"></button><button type="button" class="btn" id="jfx">Band karo</button></div>
       <p id="jfm"></p></form>`;
@@ -795,7 +810,7 @@ async function renderProfile(el, id) {
       if (v.direction === 'in' && paise > Math.max(net, 0) && !confirm(`₹${M(paise)} kul baaki (₹${M(Math.max(net, 0))}) se zyada hai. Zyada paisa grahak ke khate mein jama (advance) rahega. Theek hai?`)) return;
       try {
         await post('/api/payments', { ...v, party_id: p.id, invoice_id: v.invoice_id ? Number(v.invoice_id) : null });
-        refreshBadge(); sessionStorage.setItem('ptab', 'jama');
+        refreshBadge(); sessionStorage.setItem('ptab', JSON.stringify({ id: p.id, tab: 'jama' }));
         const left = v.direction === 'in' ? net - paise : net + paise;
         await done(`₹${M(paise)} ${v.direction === 'in' ? 'jama ho gaya' : 'diya likh liya'}. ${p.name}: ${left > 0 ? 'ab baaki ₹' + M(left) : left < 0 ? 'advance ₹' + M(-left) : 'hisaab barabar'}.`);
       } catch (x) { flash(box.querySelector('#jfm'), x.message); }
@@ -811,8 +826,8 @@ async function renderProfile(el, id) {
     if (pa === 'jama') return jamaForm();
     if (pa === 'bill') { sessionStorage.setItem('prefill', JSON.stringify({ customer: { name: p.name, mobile: p.mobile, address: p.address, gstin: p.gstin, pan: p.pan, state_code: p.state_code } })); location.hash = '#/new/invoice'; return; }
     if (pa === 'adv') { sessionStorage.setItem('advprefill', JSON.stringify({ name: p.name, mobile: p.mobile, address: p.address })); location.hash = '#/advance/new'; return; }
-    if (pa === 'vaada') { show('diary'); document.getElementById('dk')?.focus(); return; }
-    if (pa === 'print') { show('khata'); print(); return; }
+    if (pa === 'vaada') { box.innerHTML = ''; show('diary'); document.getElementById('dk')?.focus(); return; }
+    if (pa === 'print') { box.innerHTML = ''; show('khata'); print(); return; }
     if (pa === 'edit') {
       box.innerHTML = `<form class="card" id="pef"><h2>Grahak badlo</h2><div class="grid g3">
         ${[['name', 'Naam'], ['mobile', 'Mobile'], ['address', 'Pata'], ['gstin', 'GSTIN'], ['pan', 'PAN'], ['state_code', 'State code']].map(([k, l]) => `<div><label for="pe-${k}">${l}</label><input id="pe-${k}" name="${k}" value="${esc(p[k])}"></div>`).join('')}</div>
@@ -824,7 +839,7 @@ async function renderProfile(el, id) {
     }
     if (pa === 'delete') {
       const word = sureDelete(`Grahak ${p.name} (${p.mobile})`); if (!word) return;
-      try { await del('/api/parties/' + p.id, word); location.hash = '#/parties'; } catch (x) { alert(x.message); }
+      try { await del('/api/parties/' + p.id, word); refreshBadge(); location.hash = location.hash.startsWith('#/udhaar') ? '#/udhaar' : '#/parties'; } catch (x) { alert(x.message); }
       return;
     }
     const l = d.ledger.find(x => String(x.id) === (payedit || paydel)); if (!l) return;
@@ -892,58 +907,63 @@ async function refreshBadge() {
   try { const s = await api('/api/udhaar/summary'); b.textContent = s.todo; b.hidden = !s.todo; b.title = `${s.todo} party ko aaj yaad dilana / vaada dekhna hai`; } catch { b.hidden = true; }
 }
 
-// Udhaar page: totals on top, then the customer list on the left and the chosen customer's profile on the right
-// (#/udhaar/<party id>). On a phone the list and the profile are separate screens.
+// Udhaar page (#/udhaar): totals on top, then one register (bahi) of every grahak with baaki.
+// A line opens that grahak's full profile on its own page (#/udhaar/<party id>).
 async function udhaar(sel) {
-  const id = sel ? Number(sel) : null;
+  if (sel) {
+    main.innerHTML = `<a class="btn small noprint" href="#/udhaar" style="margin-bottom:12px">← Udhaar register</a><div id="uprof"></div>`;
+    await renderProfile(document.getElementById('uprof'), Number(sel));
+    // "Jama" in the register: open the jama form right away
+    if (sessionStorage.getItem('uopen') === sel) { sessionStorage.removeItem('uopen'); document.querySelector('.prof-head [data-pa=jama]')?.click(); }
+    return;
+  }
   const all = (await api('/api/udhaar')).filter(u => u.balance > 0);
   const todo = all.filter(u => TODO.includes(u.next));
   const sum = list => list.reduce((x, u) => x + u.balance, 0);
   const FILTERS = { todo: ['Aaj ka kaam', u => TODO.includes(u.next)], all: ['Sab', () => true], overdue: ['Overdue', u => u.overdue], vaada: ['Vaada wale', u => u.promise && u.next !== 'ok'] };
   let f = sessionStorage.getItem('uf'); if (!FILTERS[f]) f = todo.length ? 'todo' : 'all';
-  main.innerHTML = top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button>') + `
-    <div class="grid g4 ukpi ${id ? 'has-sel' : ''}" style="margin-bottom:16px">
+  main.innerHTML = top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button><button class="btn" onclick="print()">Print</button>') + `
+    <h2 class="print-only">${esc(S.shop.name)}: Udhaar register · ${dmy(today())}</h2>
+    <div class="grid g4 ukpi" style="margin-bottom:16px">
       <div class="kpi dark"><span>Kul udhaar baaki</span><b>₹${M(sum(all))}</b><small>${all.length} grahak</small></div>
       <div class="kpi"><span>Overdue (due date nikal gayi)</span><b>₹${M(sum(all.filter(u => u.overdue)))}</b><small>${all.filter(u => u.overdue).length} grahak</small></div>
       <div class="kpi"><span>Aaj ka kaam</span><b>${todo.length} grahak</b><small>Yaad dilana ${all.filter(u => u.next === 'remind').length} · vaada ${all.filter(u => u.next.startsWith('promise')).length}</small></div>
       <div class="kpi"><span>Vaade aage ke</span><b>${all.filter(u => u.next === 'wait').length} grahak</b><small>₹${M(sum(all.filter(u => u.next === 'wait')))} aane wala</small></div>
     </div>
-    <div class="udh2 ${id ? 'has-sel' : ''}">
-      <div class="card ulist noprint">
+    <div class="card">
+      <div class="ubar noprint">
         <div class="toolbar" role="radiogroup" aria-label="Kaunse dikhayein">${Object.entries(FILTERS).map(([k, [label, fn]]) => `<label class="pill"><input type="radio" name="uf" value="${k}" ${k === f ? 'checked' : ''}> ${label} (${all.filter(fn).length})</label>`).join('')}</div>
-        <label for="uq" class="sr">Naam ya mobile</label><input id="uq" type="search" placeholder="Naam ya mobile se dhoondo" value="${esc(sessionStorage.getItem('uq') || '')}" style="margin:10px 0">
-        <div id="ulist" class="ucards"></div>
+        <div><label for="uq" class="sr">Naam ya mobile</label><input id="uq" type="search" placeholder="Naam ya mobile se dhoondo" value="${esc(sessionStorage.getItem('uq') || '')}"></div>
       </div>
-      <div class="udetail" id="udetail">${id ? '<a class="btn small only-narrow noprint" href="#/udhaar">← Udhaar list</a><div id="uprof"></div>' : `<div class="card uempty">
-        <h2>Kisi grahak par click karo</h2><p class="muted">Uska poora profile yahin khulega: kitna baaki, kaunse bill khule, kab kitna jama kiya, advance aur diary.
-        Paisa aaye (thoda ya poora) to profile mein <b>Jama karo</b> dabao.</p>
-        <p class="muted">WhatsApp dabane par message bhara hua khulta hai, app "reminder bheja" apne aap likh leti hai. Overdue grahak ko har ${S.udhaar.remind_every_days || 7} din par dobara yaad dilane ko kehti hai; vaada likhne par us din tak "Aaj ka kaam" mein nahi aata.</p></div>`}</div>
+      <p class="muted noprint" style="margin:8px 0 0">Line par click karo: grahak ka poora khata khulega. Paisa aaye to <b>Jama</b> dabao.</p>
+      <div id="ureg"></div>
     </div>`;
 
   const draw = () => {
     const s = document.getElementById('uq').value.trim().toLowerCase();
     const rows = all.filter(FILTERS[f][1]).filter(u => !s || u.name.toLowerCase().includes(s) || String(u.mobile).includes(s));
-    document.getElementById('ulist').innerHTML = rows.map(u => {
-      const [label, cls] = NEXT[u.next];
-      return `<div class="ucard ${u.id === id ? 'on' : ''}" data-go="${u.id}">
-        <div class="uc-top"><a href="#/udhaar/${u.id}" ${u.id === id ? 'aria-current="true"' : ''}><b>${esc(u.name)}</b></a><b class="num">₹${M(u.balance)}</b></div>
-        <div class="uc-sub">${esc(u.mobile)} · ${u.oldestDays ?? 0} din${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}${label ? ` <span class="tag ${cls}">${label}</span>` : ''}</div>
-        <div class="uc-sub">${u.lastPaid ? `Aakhri jama ₹${M(u.lastPaid.amount)} · ${dmy(u.lastPaid.date)}` : 'Abhi kuch jama nahi'}${u.promise && u.next !== 'ok' ? ` · Vaada ${vaadaText(u)}` : ''}</div>
-        ${TODO.includes(u.next) ? `<div class="uc-act">${remindBtn(u)}</div>` : ''}</div>`;
-    }).join('') || `<p class="muted">${f === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Kisi ka udhaar baaki nahi'}</p>`;
+    document.getElementById('ureg').innerHTML = `<div class="scroll"><table class="ureg"><thead><tr>
+      <th>Grahak</th><th class="n">Baaki ₹</th><th class="n">Din</th><th>Haalat</th><th class="opt">Vaada</th><th class="opt">Aakhri jama</th><th class="noprint"><span class="sr">Kaam</span></th></tr></thead>
+      <tbody>${rows.map(u => {
+        const [label, cls] = NEXT[u.next];
+        return `<tr data-go="${u.id}"><td><a href="#/udhaar/${u.id}"><b>${esc(u.name)}</b></a><br><small class="muted">${esc(u.mobile)}</small></td>
+          <td class="n"><b>${M(u.balance)}</b></td><td class="n">${u.oldestDays ?? 0}</td>
+          <td>${u.overdue ? '<span class="tag bad">Overdue</span> ' : ''}${label ? `<span class="tag ${cls}">${label}</span>` : ''}</td>
+          <td class="opt">${u.promise && u.next !== 'ok' ? vaadaText(u) : '—'}</td>
+          <td class="opt">${u.lastPaid ? `₹${M(u.lastPaid.amount)}<br><small class="muted">${dmy(u.lastPaid.date)}</small>` : '<span class="muted">kuch nahi</span>'}</td>
+          <td class="noprint"><div class="uacts">${remindBtn(u)}${canWrite() ? `<a class="btn small" href="#/udhaar/${u.id}" data-jama="${u.id}">Jama</a>` : ''}</div></td></tr>`;
+      }).join('') || `<tr><td colspan="7" class="muted">${f === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Koi grahak nahi mila'}</td></tr>`}</tbody>
+      ${rows.length ? `<tfoot><tr><th>Kul (${rows.length} grahak)</th><th class="n">${M(sum(rows))}</th><th colspan="5"></th></tr></tfoot>` : ''}</table></div>`;
   };
   main.onchange = e => { if (e.target.name === 'uf') { f = e.target.value; sessionStorage.setItem('uf', f); draw(); } };
   main.oninput = e => { if (e.target.id === 'uq') { sessionStorage.setItem('uq', e.target.value); draw(); } };
-  // A click anywhere on a card opens that customer (links and the WhatsApp button keep their own job).
-  document.getElementById('ulist').onclick = e => {
-    const c = e.target.closest('[data-go]'); if (!c || e.target.closest('a, button')) return;
-    location.hash = '#/udhaar/' + c.dataset.go;
+  // A click anywhere on a line opens that grahak (links and buttons keep their own job).
+  document.getElementById('ureg').onclick = e => {
+    const j = e.target.closest('[data-jama]'); if (j) { sessionStorage.setItem('uopen', j.dataset.jama); return; }
+    const r = e.target.closest('[data-go]'); if (!r || e.target.closest('a, button')) return;
+    location.hash = '#/udhaar/' + r.dataset.go;
   };
   draw();
-  if (id) {
-    await renderProfile(document.getElementById('uprof'), id);
-    if (matchMedia('(max-width: 1099px)').matches) scrollTo(0, 0);
-  }
 }
 
 // ---------------- advance (jama) and rate fix ----------------

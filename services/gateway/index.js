@@ -72,10 +72,6 @@ app.use('/api', notFound);
 app.use(errorHandler);
 
 await migrate();
-// On Vercel the platform runs the exported app (api/index.js): no port to open, and no timer survives between requests.
-if (!process.env.VERCEL) {
-  startBackupSchedule(); // one backup file per day, see shared/backup.js
-  const port = Number(process.env.PORT || 3000);
-  app.listen(port, () => console.log(`GLGS LLP gateway (${MODE}): http://localhost:${port}`));
-}
-export default app;
+startBackupSchedule(); // one backup file per day, see shared/backup.js
+const port = Number(process.env.PORT || 3000);
+app.listen(port, () => console.log(`GLGS LLP gateway (${MODE}): http://localhost:${port}`));

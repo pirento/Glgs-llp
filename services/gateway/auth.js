@@ -1,57 +1,59 @@
-import crypto from 'node:crypto';
-import { q, one } from '../../shared/db.js';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { q, one, audit } from '../../shared/db.js';
 
-const IDLE_MIN = 30, MAX_HOURS = 12;           // shop computer is shared: short sessions
-const MAX_FAILS = 5, LOCK_MIN = 15;
-const fails = new Map();                        // shortcut: in-memory lockout, resets on restart; move to DB if you run >1 process
+// Login is Clerk (email code + 2FA). The gateway only verifies Clerk's short-lived session token
+// and maps it to a local user row (role). No passwords are stored here.
+const PK = process.env.CLERK_PUBLISHABLE_KEY || '';
+// pk_test_<base64("pleasing-crane-3591.clerk.accounts.dev$")> -> Clerk Frontend API host
+export const CLERK_HOST = PK ? Buffer.from(PK.split('_')[2] || '', 'base64').toString().replace(/\$$/, '') : '';
+const jwks = CLERK_HOST ? createRemoteJWKSet(new URL(`https://${CLERK_HOST}/.well-known/jwks.json`)) : null;
+export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'glgs.jewellers.llp@gmail.com').toLowerCase();
+const PARTIES = (process.env.CLERK_AUTHORIZED_PARTIES || '').split(',').map(s => s.trim()).filter(Boolean);
 
-export function hashPassword(pw) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  return `${salt}:${crypto.scryptSync(pw, salt, 64).toString('hex')}`;
-}
-export function checkPassword(pw, stored) {
-  const [salt, hash] = String(stored).split(':');
-  if (!salt || !hash) return false;
-  const got = crypto.scryptSync(pw, salt, 64);
-  return crypto.timingSafeEqual(got, Buffer.from(hash, 'hex'));
-}
-export function validatePassword(pw) {
-  if (typeof pw !== 'string' || pw.length < 10) throw new Error('Password kam se kam 10 character ka ho');
+const fail = (msg, status, code) => Object.assign(new Error(msg), { status, code });
+
+export async function verifyToken(token) {
+  if (!jwks) throw fail('Login set nahi hai: .env mein CLERK_PUBLISHABLE_KEY daalo', 503);
+  try {
+    const { payload } = await jwtVerify(token, jwks, { issuer: `https://${CLERK_HOST}`, clockTolerance: 5 });
+    if (PARTIES.length && payload.azp && !PARTIES.includes(payload.azp)) throw new Error('azp');
+    return payload;
+  } catch { throw fail('Login karo', 401, 'login'); }
 }
 
-export async function login(username, password) {
-  const key = String(username).toLowerCase();
-  const f = fails.get(key);
-  if (f && f.count >= MAX_FAILS && Date.now() - f.at < LOCK_MIN * 60e3)
-    throw Object.assign(new Error(`Bahut galat koshish. ${LOCK_MIN} minute baad try karo.`), { status: 429 });
-  const u = await one('SELECT * FROM users WHERE username=? AND active=1', [key]);
-  if (!u || !checkPassword(password, u.pass_hash)) {
-    fails.set(key, { count: (f && Date.now() - f.at < LOCK_MIN * 60e3 ? f.count : 0) + 1, at: Date.now() });
-    throw Object.assign(new Error('Username ya password galat hai'), { status: 401 });
+// Header only (no cookie): so no other site can make the browser act for a logged-in user.
+export async function clerkUser(req) {
+  const a = String(req.headers.authorization || '');
+  if (!a.startsWith('Bearer ')) throw fail('Login karo', 401, 'login');
+  return userFor(await verifyToken(a.slice(7)));
+}
+
+export async function userFor(p) {
+  if (p.two_factor !== true && p.two_factor !== 'true') throw fail('Pehle 2FA (authenticator app) chalu karo', 403, 'mfa_required');
+  const email = String(p.email || '').toLowerCase();
+  let u = await one('SELECT * FROM users WHERE clerk_id=?', [p.sub]);
+  if (!u && email) { // first login of an invited email: link it to this Clerk account
+    u = await one('SELECT * FROM users WHERE email=? AND clerk_id IS NULL', [email]);
+    if (u) await q(`UPDATE users SET clerk_id=?, name=IF(name='', ?, name) WHERE id=?`, [p.sub, p.name || '', u.id]);
+    else if (email === ADMIN_EMAIL) {
+      await q(`INSERT IGNORE INTO users (email, clerk_id, name, role) VALUES (?,?,?,'owner')`, [email, p.sub, p.name || 'Owner']);
+      u = await one('SELECT * FROM users WHERE clerk_id=?', [p.sub]);
+      if (u) await audit(u.id, 'owner_auto_create', 'user', u.id, { email });
+    }
   }
-  fails.delete(key);
-  const token = crypto.randomBytes(32).toString('hex');
-  await q('INSERT INTO sessions (token, user_id) VALUES (?,?)', [token, u.id]);
-  return { token, user: { id: u.id, name: u.name, username: u.username, role: u.role } };
+  if (!u) throw fail(`${email || 'Ye account'} ko abhi joda nahi gaya. Owner se Users page par aapka email jodne ko kaho.`, 403, 'not_invited');
+  if (!u.active) throw fail('Aapka account band hai. Owner se baat karo.', 403, 'inactive');
+  return { id: u.id, name: u.name || email, email: u.email, role: u.role };
 }
 
-const cookieOf = (req, name) => (req.headers.cookie || '').split(';').map(s => s.trim().split('='))
-  .find(([k]) => k === name)?.[1];
-
-export async function sessionUser(req) {
-  const token = cookieOf(req, 'sid');
-  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-  const s = await one(`SELECT s.token, TIMESTAMPDIFF(MINUTE, s.last_seen, NOW()) idle_min, TIMESTAMPDIFF(MINUTE, s.created_at, NOW()) age_min, u.id, u.name, u.username, u.role, u.active
-    FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?`, [token]);
-  if (!s || !s.active) return null;
-  if (s.idle_min >= IDLE_MIN || s.age_min >= MAX_HOURS * 60) {
-    await q('DELETE FROM sessions WHERE token=?', [token]);
-    return null;
-  }
-  await q('UPDATE sessions SET last_seen=NOW() WHERE token=?', [token]);
-  return { id: s.id, name: s.name, username: s.username, role: s.role, token };
+// Optional: send the Clerk invitation email when the owner adds a user (needs CLERK_SECRET_KEY).
+export async function sendInvite(email, appUrl) {
+  if (!process.env.CLERK_SECRET_KEY) return false;
+  const r = await fetch('https://api.clerk.com/v1/invitations', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.CLERK_SECRET_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email_address: email, notify: true, ignore_existing: true, ...(appUrl ? { redirect_url: appUrl } : {}) }),
+  });
+  if (!r.ok) throw fail(`Clerk invite nahi gaya (${r.status}). User jud gaya hai; Clerk dashboard se invite bhejo.`, 502);
+  return true;
 }
-
-export const setCookie = (res, token, maxAgeSec) => res.setHeader('Set-Cookie',
-  `sid=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${maxAgeSec}${process.env.COOKIE_SECURE === '1' ? '; Secure' : ''}`);
-export const SESSION_MAX_SEC = MAX_HOURS * 3600;

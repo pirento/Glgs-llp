@@ -38,7 +38,7 @@ function proxyTo(baseUrl, name) {
   const target = new URL(baseUrl);
   return (req, res) => {
     const headers = { ...req.headers, host: target.host, [SECRET_HEADER]: process.env.INTERNAL_SECRET, [USER_HEADER]: encodeUser(req.user) };
-    delete headers.cookie; // services never see the session cookie
+    delete headers.cookie; delete headers.authorization; // services never see the login token
     const up = http.request({ hostname: target.hostname, port: target.port, path: req.originalUrl, method: req.method, headers }, r => {
       res.writeHead(r.statusCode, r.headers);
       r.pipe(res);

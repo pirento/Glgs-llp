@@ -9,7 +9,7 @@ import { errorHandler, notFound } from './http.js';
 export const USER_HEADER = 'x-glgs-user';
 export const SECRET_HEADER = 'x-glgs-internal';
 
-export const encodeUser = u => Buffer.from(JSON.stringify({ id: u.id, name: u.name, username: u.username, role: u.role })).toString('base64url');
+export const encodeUser = u => Buffer.from(JSON.stringify({ id: u.id, name: u.name, email: u.email, role: u.role })).toString('base64url');
 
 export function trustGateway(req, res, next) {
   const secret = process.env.INTERNAL_SECRET || '';

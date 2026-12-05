@@ -2,16 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg } from '../shared/calc.js';
 
-test('plan doc example: 22K haar = 1,10,262', () => {
-  const b = computeBill({ lines: [{ metal: 'gold', purity: '22K', gross: '10.000', rate: 1000000, wastage: '2', making: '500', makingType: 'per_g', hallmark: '50' }] });
+test('22K haar, no wastage on new gold: 1,09,747', () => {
+  const b = computeBill({ lines: [{ metal: 'gold', purity: '22K', gross: '10.000', rate: 1000000, wastage: '2', making: '500', makingType: 'per_g', stone: '1500', hallmark: '50' }] });
   assert.equal(b.lines[0].metal, 10000000);
-  assert.equal(b.lines[0].wastage, 200000);
+  assert.equal(b.lines[0].wastage, undefined); // ignored even if sent
   assert.equal(b.lines[0].making, 500000);
-  assert.equal(b.taxable, 10705000);
-  assert.equal(b.cgst, 160575);
-  assert.equal(b.sgst, 160575);
-  assert.equal(b.roundOff, 50);
-  assert.equal(b.total, 11026200);
+  assert.equal(b.taxable, 10655000);
+  assert.equal(b.cgst, 159825);
+  assert.equal(b.total, 10974700);
 });
 
 test('IGST for other state', () => {
@@ -58,4 +56,18 @@ test('helpers', () => {
   assert.deepEqual(a.buckets, { '0-30': 300, '31-60': 0, '61-90': 0, '90+': 0 });
   assert.equal(a.overdue, true);
   assert.equal(girviInterest({ principal: 4000000, rateBp: 200, from: '2025-01-10', to: '2025-03-10' }).interest, 160000);
+});
+
+test('girvi interest methods', () => {
+  const base = { principal: 4000000, rateBp: 200, from: '2025-01-10' };
+  // started month: 10 Jan -> 11 Mar = 3 months
+  assert.equal(girviInterest({ ...base, to: '2025-03-11' }).months, 3);
+  assert.equal(girviInterest({ ...base, to: '2025-01-10' }).interest, 80000); // min 1 month
+  // day-wise: 60 days at 2%/month = 4% of 40,000 = 1,600
+  assert.equal(girviInterest({ ...base, to: '2025-03-11', method: 'day', minMonths: 0 }).interest, 160000);
+  // compound after 12 months: 14 months = 12m (9,600 added) + 2m on 49,600 = 1,984
+  const c = girviInterest({ ...base, to: '2026-03-10', method: 'compound' });
+  assert.equal(c.months, 14);
+  assert.equal(c.interest, 960000 + 198400);
+  assert.equal(girviInterest({ ...base, to: '2025-03-10', paid: 100000 }).due, 4060000);
 });

@@ -12,5 +12,5 @@ export const notFound = (req, res) => res.status(404).json({ error: 'Not found' 
 export function errorHandler(err, req, res, next) {
   const status = err.status || (err.type === 'entity.parse.failed' ? 400 : 500);
   if (!err.status) console.error(err);
-  res.status(status).json({ error: err.status || status === 400 ? err.message : 'Server mein dikkat aayi. Dobara try karo.' });
+  res.status(status).json({ error: err.status || status === 400 ? err.message : 'Server mein dikkat aayi. Dobara try karo.', ...(err.code && err.status ? { code: err.code } : {}) });
 }

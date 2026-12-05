@@ -36,16 +36,14 @@ export const fmtMoney = p => {
 };
 export const fmtWt = mg => (mg / 1000).toFixed(3);
 
-// One sale line (gold or silver).
+// One sale line (gold or silver). New jewellery has no wastage: metal + making + stone + hallmark − discount.
 export function saleLine(l) {
   const gross = toMg(l.gross), less = toMg(l.less);
   const net = gross - less;
   if (gross <= 0 || net <= 0) throw err400(`"${l.desc || 'Line'}": weight galat hai`);
   const rate = Number(l.rate); // paise per gram
   if (!(rate > 0)) throw err400(`"${l.desc || 'Line'}": rate nahi mila`);
-  const wBp = toBp(l.wastage);
   const metal = divRound(BigInt(net) * BigInt(rate), 1000);
-  const wastage = divRound(BigInt(net) * BigInt(wBp) * BigInt(rate), 1000n * 10000n);
   const mk = l.makingType || 'per_g';
   let making;
   if (mk === 'per_g') making = divRound(BigInt(net) * BigInt(toPaise(l.making)), 1000);
@@ -53,19 +51,19 @@ export function saleLine(l) {
   else if (mk === 'fixed') making = toPaise(l.making) * Math.max(1, Number(l.pcs) || 1);
   else throw err400('Making type galat hai');
   const stone = toPaise(l.stone), hallmark = toPaise(l.hallmark), discount = toPaise(l.discount);
-  const amount = metal + wastage + making + stone + hallmark - discount;
+  const amount = metal + making + stone + hallmark - discount;
   if (amount < 0) throw err400(`"${l.desc || 'Line'}": discount zyada hai`);
   const purityBp = PURITY_BP[l.purity] ?? toBp(l.purity);
   return {
     metal_type: l.metal, desc: l.desc || '', purity: l.purity, huid: l.huid || '',
-    hsn: l.hsn || (l.metal === 'silver' && l.bullion ? '7106' : '7113'), pcs: Number(l.pcs) || 1,
+    hsn: l.hsn || (l.metal === 'silver' ? '711311' : '711319'), pcs: Number(l.pcs) || 1,
     gross_mg: gross, less_mg: less, net_mg: net, fine_mg: divRound(BigInt(net) * BigInt(purityBp), 10000),
-    rate, wastage_bp: wBp, making_type: mk, making_in: l.making ?? '',
-    metal, wastage, making, stone, hallmark, discount, amount,
+    rate, making_type: mk, making_in: l.making ?? '',
+    metal, making, stone, hallmark, discount, amount,
   };
 }
 
-// Old gold / silver line: value from fine weight, minus cut (% of value, or grams before purity).
+// Old gold / silver line: value from fine weight, minus wastage/cut (% of value, or grams before purity).
 export function oldLine(l) {
   const gross = toMg(l.gross), less = toMg(l.less), net = gross - less;
   if (gross <= 0 || net <= 0) throw err400('Purana: weight galat hai');
@@ -161,12 +159,21 @@ export function aging(entries, today) {
   return { buckets: b, oldestDays: oldest, overdue };
 }
 
-// Simple monthly interest on girvi principal, counted in started months.
-// shortcut: simple interest only; add compound / day-wise when owner picks a method in Settings.
-export function girviInterest({ principal, rateBp, from, to }) {
-  const a = new Date(String(from).slice(0, 10)), b = new Date(String(to).slice(0, 10));
-  let months = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
-  if (b.getDate() > a.getDate()) months += 1;
-  months = Math.max(months, 1);
-  return { months, interest: divRound(BigInt(principal) * BigInt(rateBp) * BigInt(months), 10000) };
+// Girvi interest. rateBp = % per month in basis points (2% = 200).
+// method 'month': every started month counts (min minMonths). 'day': rate/30 per day.
+// 'compound': started months, interest added to principal every 12 months.
+export function girviInterest({ principal, rateBp, from, to, method = 'month', minMonths = 1, paid = 0 }) {
+  const a = new Date(String(from).slice(0, 10) + 'T00:00:00Z'), b = new Date(String(to).slice(0, 10) + 'T00:00:00Z');
+  const days = Math.max(0, Math.round((b - a) / 864e5));
+  let months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth());
+  if (b.getUTCDate() > a.getUTCDate()) months += 1;
+  months = Math.max(months, Number(minMonths) || 0, 0);
+  let interest;
+  if (method === 'day') interest = divRound(BigInt(principal) * BigInt(rateBp) * BigInt(Math.max(days, (Number(minMonths) || 0) * 30)), 300000);
+  else if (method === 'compound') {
+    let p = principal;
+    for (let m = months; m >= 12; m -= 12) p += divRound(BigInt(p) * BigInt(rateBp) * 12n, 10000);
+    interest = p - principal + divRound(BigInt(p) * BigInt(rateBp) * BigInt(months % 12), 10000);
+  } else interest = divRound(BigInt(principal) * BigInt(rateBp) * BigInt(months), 10000);
+  return { months, days, interest, due: principal + interest - paid };
 }

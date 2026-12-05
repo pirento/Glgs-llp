@@ -1,18 +1,13 @@
 -- GLGS LLP jewellery software: MySQL schema. Money in paise (BIGINT), weight in milligram (INT).
+-- Login is Clerk (email + 2FA). A user row links a Clerk account to a role by email.
 CREATE TABLE IF NOT EXISTS users (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  username VARCHAR(60) NOT NULL UNIQUE,
-  name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  clerk_id VARCHAR(64) NULL UNIQUE,
+  name VARCHAR(120) NOT NULL DEFAULT '',
   role ENUM('owner','staff','ca') NOT NULL,
-  pass_hash VARCHAR(255) NOT NULL,
   active TINYINT NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS sessions (
-  token CHAR(64) PRIMARY KEY,
-  user_id INT NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS settings (k VARCHAR(60) PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS rates (
@@ -82,6 +77,13 @@ CREATE TABLE IF NOT EXISTS girvi (
   rate_bp INT NOT NULL, paid BIGINT NOT NULL DEFAULT 0,
   status ENUM('chalu','chhuda','neelam') NOT NULL, note VARCHAR(255) DEFAULT '',
   released_on DATE NULL, import_batch INT NULL
+);
+-- Girvi money: jama (interest/part payment), chhudana (final settlement), maafi (owner waived).
+CREATE TABLE IF NOT EXISTS girvi_payments (
+  id INT AUTO_INCREMENT PRIMARY KEY, girvi_id INT NOT NULL, date DATE NOT NULL,
+  kind ENUM('jama','chhudana','maafi') NOT NULL, mode VARCHAR(12) DEFAULT '', amount BIGINT NOT NULL,
+  note VARCHAR(255) DEFAULT '', payment_id INT NULL,
+  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (girvi_id)
 );
 CREATE TABLE IF NOT EXISTS import_batches (
   id INT AUTO_INCREMENT PRIMARY KEY, kind VARCHAR(10) NOT NULL, rows_count INT NOT NULL,

@@ -1,4 +1,5 @@
 import { fmtMoney, fmtWt, GOLD_PURITIES, SILVER_PURITIES } from '/calc.js';
+import { loadClerk, token } from '/clerk.js';
 
 const main = document.getElementById('main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,12 +11,25 @@ const MODE_NAME = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank/NEFT', c
 let ME = null;
 
 async function api(url, opts = {}) {
-  const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json' }, body: opts.body && JSON.stringify(opts.body) });
+  const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await token() }, body: opts.body && JSON.stringify(opts.body) });
   if (r.status === 401) { location.href = '/'; throw new Error('Login karo'); }
+  if (opts.raw && r.ok) return r;
   const d = await r.json().catch(() => ({}));
+  if (r.status === 403 && ['mfa_required', 'not_invited', 'inactive'].includes(d.code)) { location.href = '/'; throw new Error(d.error); }
   if (!r.ok) throw new Error(d.error || 'Dikkat aayi');
   return d;
 }
+// CSV / template downloads go through fetch too, so the login token is a header, never a cookie.
+async function download(url) {
+  const r = await api(url, { raw: true });
+  const name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'report.csv';
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: name });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-dl]'); if (!a) return;
+  e.preventDefault(); download(a.dataset.dl).catch(x => alert(x.message));
+});
 const post = (url, body) => api(url, { method: 'POST', body });
 const put = (url, body) => api(url, { method: 'PUT', body });
 const isOwner = () => ME.role === 'owner';
@@ -31,14 +45,14 @@ function flash(el, msg, ok) { el.textContent = msg; el.className = ok ? 'msg-ok'
 const routes = [
   [/^\/$/, dashboard], [/^\/rates$/, rates], [/^\/new\/(invoice|quotation)$/, billForm], [/^\/new\/purchase$/, purchaseForm],
   [/^\/bills\/(invoice|quotation)$/, billList], [/^\/bill\/(\d+)$/, billView], [/^\/purchases$/, purchaseList], [/^\/purchase\/(\d+)$/, purchaseView],
-  [/^\/parties$/, parties], [/^\/party\/(\d+)$/, partyView], [/^\/udhaar$/, udhaar], [/^\/girvi$/, girvi], [/^\/reports$/, reports],
+  [/^\/parties$/, parties], [/^\/party\/(\d+)$/, partyView], [/^\/udhaar$/, udhaar], [/^\/girvi$/, girvi], [/^\/girvi\/(\d+)$/, girviView], [/^\/reports$/, reports],
   [/^\/import$/, importView], [/^\/settings$/, settings], [/^\/users$/, users], [/^\/audit$/, auditView], [/^\/ai$/, aiView],
 ];
 async function route() {
   const path = location.hash.slice(1) || '/';
   document.body.classList.remove('thermal');
   main.oninput = main.onchange = main.onclick = null;
-  document.querySelectorAll('a.nav').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + path));
+  document.querySelectorAll('a.nav').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + path || (path.startsWith('/girvi/') && a.getAttribute('href') === '#/girvi')));
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
@@ -55,24 +69,41 @@ async function route() {
 async function dashboard() {
   const d = await api('/api/dashboard');
   const modeIn = m => d.modes.filter(x => x.mode === m && x.direction === 'in').reduce((s, x) => s + Number(x.amt), 0);
+  const paidOut = d.modes.filter(x => x.direction === 'out').reduce((s, x) => s + Number(x.amt), 0);
   const rate = (metal, p) => d.rates.find(r => r.metal === metal && r.purity === p);
-  main.innerHTML = top('Aaj ka hisaab · ' + d.date, canWrite() ? '<a class="btn primary" href="#/new/invoice">+ Naya bill</a><a class="btn" href="#/new/quotation">Quotation</a>' : '') + `
+  const hr = new Date().getHours(), hello = hr < 12 ? 'Suprabhat' : hr < 17 ? 'Namaste' : 'Shubh sandhya';
+  const stale = !rate('gold', '22K') || rate('gold', '22K').updated_at.slice(0, 10) !== d.date;
+  const days = Array.from({ length: 7 }, (_, i) => new Date(new Date(d.date).getTime() - (6 - i) * 864e5).toISOString().slice(0, 10));
+  const week = days.map(x => ({ date: x, ...(d.week.find(w => w.date === x) || { n: 0, total: 0 }) }));
+  const max = Math.max(1, ...week.map(w => Number(w.total)));
+  const wd = x => new Date(x + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' });
+  const order = r => (r.metal === 'gold' ? 0 : 10) + [...GOLD_PURITIES, ...SILVER_PURITIES].indexOf(r.purity);
+  main.innerHTML = `<div class="top"><div><p class="muted" style="margin:0">${hello}, ${esc(ME.name)} · ${new Date(d.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <h1>Aaj ka hisaab</h1></div><div class="toolbar">${canWrite() ? '<a class="btn primary" href="#/new/invoice">+ Naya bill</a><a class="btn" href="#/new/quotation">Quotation</a><a class="btn" href="#/new/purchase">Purana gold kharid</a>' : ''}</div></div>
+    ${stale ? `<div class="banner">Aaj ka rate abhi update nahi hua. ${isOwner() ? '<a class="btn small primary" href="#/rates">Rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</div>` : ''}
     <div class="grid g4" style="margin-bottom:16px">
-      <div class="kpi dark"><span>Aaj ki sale (${d.sale.n} bill)</span><b>₹${M(d.sale.total)}</b></div>
-      <div class="kpi"><span>Cash aaya</span><b>₹${M(modeIn('cash'))}</b></div>
-      <div class="kpi"><span>UPI / card / bank aaya</span><b>₹${M(modeIn('upi') + modeIn('card') + modeIn('bank') + modeIn('cheque'))}</b></div>
-      <div class="kpi"><span>Kul udhaar baaki${d.overdue ? ` · <span class="tag bad">${d.overdue} overdue</span>` : ''}</span><b>₹${M(d.udhaarTotal)}</b></div>
+      <div class="kpi dark"><span>Aaj ki sale · ${d.sale.n} bill</span><b>₹${M(d.sale.total)}</b>${Number(d.sale.udhaar) ? `<small>Udhaar mein gaya ₹${M(d.sale.udhaar)}</small>` : '<small>&nbsp;</small>'}</div>
+      <div class="kpi"><span>Cash aaya</span><b>₹${M(modeIn('cash'))}</b><small>UPI/card/bank ₹${M(modeIn('upi') + modeIn('card') + modeIn('bank') + modeIn('cheque'))}</small></div>
+      <div class="kpi"><span>Purana gold/chandi aaya</span><b>${W(d.old.gold_mg)} g</b><small>fine gold · chandi ${W(d.old.silver_mg)} g · ₹${M(d.old.total)}</small></div>
+      <div class="kpi"><span>Kul udhaar baaki</span><b>₹${M(d.udhaarTotal)}</b><small>${d.overdue ? `<span class="tag bad">${d.overdue} overdue</span>` : 'Koi overdue nahi'}</small></div>
+    </div>
+    <div class="grid g3" style="margin-bottom:16px">
+      <div class="card"><h2>Aaj ka rate (₹/gram)</h2>
+        ${d.rates.length ? `<div class="rates">${[...d.rates].sort((x, y) => order(x) - order(y)).map(r => `<div><span class="tag ${r.metal}">${r.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(r.purity)}</span><b>₹${M(r.paise_per_g)}</b></div>`).join('')}</div>`
+          : `<p>Rate board khaali hai. ${isOwner() ? '<a href="#/rates">Aaj ka rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</p>`}</div>
+      <div class="card"><h2>Pichhle 7 din ki sale</h2><div class="bars">${week.map(w => `<div class="bar-row"><span>${wd(w.date)}</span>
+        <div class="bar"><i style="width:${Math.round(Number(w.total) / max * 100)}%"></i></div><b>₹${M(w.total)}</b></div>`).join('')}</div></div>
+      <div class="card"><h2>Girvi</h2>
+        <div class="mini"><div><span>Chalu</span><b>${d.girvi.n}</b></div><div><span>Mool</span><b>₹${M(d.girvi.principal)}</b></div>
+          <div><span>Byaaj baaki</span><b>₹${M(d.girvi.interest)}</b></div><div><span>Purani (overdue)</span><b class="${d.girvi.old ? 'bad' : ''}">${d.girvi.old}</b></div></div>
+        <p style="margin:10px 0 0"><a href="#/girvi">Girvi kholo →</a> · Khuli quotation: ${d.openQuotes} · Aaj dukaan se gaya ₹${M(paidOut)}</p></div>
     </div>
     <div class="grid g2">
-      <div class="card"><h2>Aaj ka rate (₹/gram)</h2>
-        ${d.rates.length ? table(['Metal', 'Purity', 'Rate', 'Badla'], d.rates.map(r => `<tr><td><span class="tag ${r.metal}">${r.metal === 'gold' ? 'Gold' : 'Chandi'}</span></td><td>${esc(r.purity)}</td><td class="n">₹${M(r.paise_per_g)}</td><td>${esc(r.updated_at)}</td></tr>`), { num: [2] })
-          : `<p>Rate board khaali hai. ${isOwner() ? '<a href="#/rates">Aaj ka rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</p>`}
-        ${rate('gold', '22K') && rate('gold', '22K').updated_at.slice(0, 10) !== d.date ? '<p class="err">Rate aaj update nahi hua hai.</p>' : ''}
-      </div>
+      <div class="card"><h2>Sabse zaroori udhaar</h2>
+        ${table(['Party', 'Mobile', 'Baaki', 'Din'], d.topUdhaar.map(u => `<tr><td><a href="#/party/${u.id}">${esc(u.name)}</a>${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}</td><td>${esc(u.mobile)}</td><td class="n">₹${M(u.balance)}</td><td class="n">${u.oldestDays ?? ''}</td></tr>`), { num: [2, 3], empty: 'Kisi ka udhaar baaki nahi' })}
+        <p style="margin:10px 0 0"><a href="#/udhaar">Poori udhaar list →</a></p></div>
       <div class="card"><h2>Haal ke bill</h2>
-        ${table(['Number', 'Customer', 'Total', ''], d.recent.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.customer_name)}</td><td class="n">₹${M(b.total)}</td><td>${b.status !== 'active' ? `<span class="tag">${esc(b.status)}</span>` : ''}</td></tr>`), { num: [2] })}
-        <p style="margin:10px 0 0;color:var(--muted)">Aaj purana gold/chandi kharid: ${d.oldPurchase.n} voucher, ₹${M(d.oldPurchase.total)}</p>
-      </div>
+        ${table(['Number', 'Customer', 'Total', ''], d.recent.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.customer_name || 'Cash')}</td><td class="n">₹${M(b.total)}</td><td>${b.kind === 'quotation' ? '<span class="tag">quotation</span>' : ''}${b.status !== 'active' ? ` <span class="tag">${esc(b.status)}</span>` : ''}</td></tr>`), { num: [2] })}</div>
     </div>`;
 }
 
@@ -103,7 +134,7 @@ async function rates() {
 }
 
 // ---------------- bill / quotation form ----------------
-const newLine = metal => ({ metal, desc: '', purity: metal === 'gold' ? '22K' : '925', huid: '', gross: '', less: '', wastage: '', makingType: 'per_g', making: '', stone: '', hallmark: '', discount: '', rate: '', pcs: 1 });
+const newLine = metal => ({ metal, desc: '', purity: metal === 'gold' ? '22K' : '925', huid: '', gross: '', less: '', makingType: 'per_g', making: '', stone: '', hallmark: '', discount: '', rate: '', pcs: 1 });
 const newOld = metal => ({ metal, desc: '', gross: '', less: '', purity: metal === 'gold' ? '91.6' : '92.5', cutType: 'pct', cut: '2', rate: '' });
 
 async function billForm(kind) {
@@ -121,7 +152,6 @@ async function billForm(kind) {
     <td class="wide"><input data-p="lines.${i}.huid" value="${esc(l.huid)}" maxlength="6" aria-label="HUID" placeholder="HUID"></td>
     <td><input data-p="lines.${i}.gross" value="${esc(l.gross)}" inputmode="decimal" aria-label="Gross weight" placeholder="0.000"></td>
     <td><input data-p="lines.${i}.less" value="${esc(l.less)}" inputmode="decimal" aria-label="Less weight" placeholder="0.000"></td>
-    <td><input data-p="lines.${i}.wastage" value="${esc(l.wastage)}" inputmode="decimal" aria-label="Wastage %" placeholder="%"></td>
     <td><select data-p="lines.${i}.makingType" aria-label="Making type">${opt('per_g', '₹/g', l.makingType)}${opt('pct', '%', l.makingType)}${opt('fixed', '₹/piece', l.makingType)}</select></td>
     <td><input data-p="lines.${i}.making" value="${esc(l.making)}" inputmode="decimal" aria-label="Making"></td>
     <td><input data-p="lines.${i}.pcs" value="${esc(l.pcs)}" inputmode="numeric" aria-label="Pieces" style="width:50px"></td>
@@ -131,14 +161,14 @@ async function billForm(kind) {
     <td><input data-p="lines.${i}.rate" value="${esc(l.rate)}" inputmode="decimal" aria-label="Rate" ${isOwner() ? '' : 'disabled'} placeholder="${board(metal, l.purity) ? M(board(metal, l.purity).paise_per_g) : 'rate nahi'}"></td>
     <td class="n" id="amt-${i}">—</td>
     <td><button type="button" class="btn small danger" data-act="rm-line" data-i="${i}" aria-label="Line hatao">×</button></td></tr>`).join('');
-  const lineHead = '<tr><th>Gehna</th><th>Purity</th><th class="wide">HUID</th><th>Gross g</th><th>Less g</th><th>Wastage %</th><th>Making</th><th></th><th>Pcs</th><th>Stone ₹</th><th>Hallmark ₹</th><th>Discount ₹</th><th>Rate ₹/g</th><th class="n">Amount</th><th></th></tr>';
+  const lineHead = '<tr><th>Gehna</th><th>Purity</th><th class="wide">HUID</th><th>Gross g</th><th>Stone/less g</th><th>Making</th><th></th><th>Pcs</th><th>Stone ₹</th><th>Hallmark ₹</th><th>Discount ₹</th><th>Rate ₹/g</th><th class="n">Amount</th><th></th></tr>';
   const oldRows = () => st.oldLines.map((o, i) => `<tr>
     <td><select data-p="oldLines.${i}.metal" aria-label="Metal">${opt('gold', 'Gold', o.metal)}${opt('silver', 'Chandi', o.metal)}</select></td>
     <td><input data-p="oldLines.${i}.desc" value="${esc(o.desc)}" aria-label="Description"></td>
     <td><input data-p="oldLines.${i}.gross" value="${esc(o.gross)}" inputmode="decimal" aria-label="Gross"></td>
     <td><input data-p="oldLines.${i}.less" value="${esc(o.less)}" inputmode="decimal" aria-label="Less"></td>
     <td><input data-p="oldLines.${i}.purity" value="${esc(o.purity)}" inputmode="decimal" aria-label="Purity %"></td>
-    <td><select data-p="oldLines.${i}.cutType" aria-label="Cut type">${opt('pct', '% cut', o.cutType)}${opt('g', 'gram cut', o.cutType)}</select></td>
+    <td><select data-p="oldLines.${i}.cutType" aria-label="Cut type">${opt('pct', '% wastage', o.cutType)}${opt('g', 'gram wastage', o.cutType)}</select></td>
     <td><input data-p="oldLines.${i}.cut" value="${esc(o.cut)}" inputmode="decimal" aria-label="Cut"></td>
     <td><input data-p="oldLines.${i}.rate" value="${esc(o.rate)}" inputmode="decimal" aria-label="Rate" ${isOwner() ? '' : 'disabled'} placeholder="board"></td>
     <td class="n" id="ofine-${i}">—</td><td class="n" id="oval-${i}">—</td>
@@ -160,13 +190,13 @@ async function billForm(kind) {
           <div><label for="c-gstin">GSTIN (B2B)</label><input id="c-gstin" data-p="customer.gstin" value="${esc(c.gstin)}" maxlength="15"></div>
           <div><label for="c-pan">PAN (₹2 lakh se upar)</label><input id="c-pan" data-p="customer.pan" value="${esc(c.pan)}" maxlength="10"></div>
           <div><label for="c-state">State code (khaali = apna state)</label><input id="c-state" data-p="customer.state_code" value="${esc(c.state_code)}" maxlength="2"></div>
-        </div><p style="margin:8px 0 0;color:var(--muted);font-size:13px">Udhaar ke liye naam + mobile zaroori. Purani party mobile se apne aap bhar jayegi.</p></div>
+        </div><p style="margin:8px 0 0;color:var(--muted);font-size:13px">Naye gehne par wastage nahi lagta (sirf making, stone, hallmark). Wastage/cut sirf purane gold par. Udhaar ke liye naam + mobile zaroori. Purani party mobile se apne aap bhar jayegi.</p></div>
         <div class="card"><h2><span class="tag gold">Gold</span> gehne</h2><div class="scroll"><table class="lines"><thead>${lineHead}</thead><tbody>${lineRows('gold')}</tbody></table></div>
           <button type="button" class="btn small" data-act="add-gold">+ Gold line</button></div>
         <div class="card"><h2><span class="tag silver">Chandi</span> gehne</h2><div class="scroll"><table class="lines"><thead>${lineHead}</thead><tbody>${lineRows('silver')}</tbody></table></div>
           <button type="button" class="btn small" data-act="add-silver">+ Chandi line</button></div>
         <div class="card"><h2>Purana gold / chandi (exchange, minus)</h2>
-          ${st.oldLines.length ? `<div class="scroll"><table class="lines"><thead><tr><th>Metal</th><th>Gehna</th><th>Gross g</th><th>Less g</th><th>Purity %</th><th>Cut</th><th></th><th>Rate (24K/999)</th><th class="n">Fine g</th><th class="n">Value</th><th></th></tr></thead><tbody>${oldRows()}</tbody></table></div>` : ''}
+          ${st.oldLines.length ? `<div class="scroll"><table class="lines"><thead><tr><th>Metal</th><th>Gehna</th><th>Gross g</th><th>Less g</th><th>Purity %</th><th>Wastage/cut</th><th></th><th>Rate (24K/999)</th><th class="n">Fine g</th><th class="n">Value</th><th></th></tr></thead><tbody>${oldRows()}</tbody></table></div>` : ''}
           <button type="button" class="btn small" data-act="add-old">+ Purana gold/chandi</button></div>
         ${kind === 'invoice' ? `<div class="card"><h2>Payment</h2>${payRows()}
           <button type="button" class="btn small" data-act="add-pay">+ Mode</button>
@@ -244,54 +274,98 @@ async function billList(kind) {
   await draw();
 }
 
-function docHeader(s, title, number, date, extra = '') {
-  return `<div class="hdr"><div>${s.shop.logo ? `<img src="${esc(s.shop.logo)}" alt="" style="height:44px">` : ''}<h1>${esc(s.shop.name)}</h1>
-    <div>${esc(s.shop.tagline)}</div><div>${esc(s.shop.address)}</div><div>${s.shop.phone ? 'Ph: ' + esc(s.shop.phone) : ''}</div>
-    <div>${s.shop.gstin ? 'GSTIN: ' + esc(s.shop.gstin) : ''} · State code: ${esc(s.shop.state_code)}</div></div>
-    <div style="text-align:right"><h1 style="font-size:18px">${esc(title)}</h1><div><b>${esc(number)}</b></div><div>Date: ${esc(date)}</div>${extra}</div></div>`;
+// Letterhead shared by invoice, voucher, girvi receipt. Logo + legal details, title box on the right.
+function docHeader(s, title, sub = '') {
+  const sh = s.shop;
+  const ids = [sh.gstin && `GSTIN: <b>${esc(sh.gstin)}</b>`, sh.pan && `PAN: ${esc(sh.pan)}`, sh.llpin && `LLPIN: ${esc(sh.llpin)}`,
+    `State: ${esc(sh.state_name)} (${esc(sh.state_code)})`].filter(Boolean).join(' · ');
+  return `<header class="inv-head">
+    <img class="inv-logo" src="${esc(sh.logo || '/logo.png')}" alt="${esc(sh.name)}">
+    <div class="inv-shop"><h1>${esc(sh.name)}</h1>${sh.tagline ? `<div class="tagline">${esc(sh.tagline)}</div>` : ''}
+      <div>${esc(sh.address)}</div><div>${[sh.phone && 'Ph: ' + esc(sh.phone), sh.email && esc(sh.email)].filter(Boolean).join(' · ')}</div><div>${ids}</div></div>
+    <div class="inv-title"><h2>${esc(title)}</h2>${sub}</div></header>`;
 }
+const lines2list = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
+const COPIES = ['ORIGINAL FOR RECIPIENT', 'DUPLICATE FOR TRANSPORTER', 'TRIPLICATE FOR SUPPLIER', 'OFFICE COPY'];
 
 async function billView(id) {
   const { bill: b, payments, open, qr, words, settings: s } = await api('/api/bills/' + id);
-  const c = b.data.calc, isInv = b.kind === 'invoice';
-  const saleTable = metal => {
-    const ls = c.lines.filter(l => l.metal_type === metal);
-    if (!ls.length) return '';
-    return `<div class="sec">${metal === 'gold' ? 'Gold ke gehne' : 'Chandi ke gehne'}</div>${table(['Gehna', 'HSN', 'Purity', 'HUID', 'Gross', 'Less', 'Net g', 'Rate/g', 'Wastage', 'Making', 'Stone+HM', 'Amount'],
-      ls.map(l => `<tr><td>${esc(l.desc)}${l.pcs > 1 ? ` ×${l.pcs}` : ''}</td><td>${esc(l.hsn)}</td><td>${esc(l.purity)}</td><td>${esc(l.huid)}</td><td class="n">${W(l.gross_mg)}</td><td class="n">${W(l.less_mg)}</td>
-        <td class="n">${W(l.net_mg)}</td><td class="n">${M(l.rate)}</td><td class="n">${M(l.wastage)}</td><td class="n">${M(l.making)}</td><td class="n">${M(l.stone + l.hallmark)}</td><td class="n">${M(l.amount)}</td></tr>`)
-      .concat(`<tr class="total"><td colspan="11">Subtotal</td><td class="n">${M(ls.reduce((x, l) => x + l.amount, 0))}</td></tr>`), { num: [4, 5, 6, 7, 8, 9, 10, 11] })}`;
-  };
-  const oldT = c.oldLines.length ? `<div class="sec">Purana gold / chandi (minus)</div>${table(['Gehna', 'Metal', 'Gross', 'Less', 'Net', 'Purity %', 'Cut', 'Fine g', 'Rate', 'Value'],
-    c.oldLines.map(o => `<tr><td>${esc(o.desc)}</td><td>${o.metal_type === 'gold' ? 'Gold' : 'Chandi'}</td><td class="n">${W(o.gross_mg)}</td><td class="n">${W(o.less_mg)}</td><td class="n">${W(o.net_mg)}</td>
-      <td class="n">${(o.purity_bp / 100).toFixed(2)}</td><td class="n">${o.cut_type === 'g' ? W(o.cut) + ' g' : o.cut / 100 + '%'}</td><td class="n">${W(o.fine_mg)}</td><td class="n">${M(o.rate)}</td><td class="n">${M(o.value)}</td></tr>`), { num: [2, 3, 4, 5, 6, 7, 8, 9] })}` : '';
-  const r = (k, v, bold) => `<tr${bold ? ' class="total"' : ''}><td>${k}</td><td class="n">${v}</td></tr>`;
+  const c = b.data.calc, isInv = b.kind === 'invoice', L = c.lines;
+  const copy = sessionStorage.getItem('copy') || COPIES[0];
+  const sum = k => L.reduce((x, l) => x + Number(l[k] || 0), 0);
+  const value = l => l.metal + (l.wastage || 0); // old bills (before wastage was removed) still show correctly
+  const grossValue = L.reduce((x, l) => x + value(l) + l.making + l.stone + l.hallmark, 0);
+  const gstPct = (Number(s.gst.rate_bp) || 300) / 100;
+  const rates = [...new Map(L.map(l => [l.metal_type + l.purity, `${l.metal_type === 'gold' ? 'Gold' : 'Silver'} ${esc(l.purity)}: ₹${M(l.rate)}/g`])).values()].join('<br>');
   const validTill = !isInv && b.valid_days ? new Date(new Date(b.date).getTime() + b.valid_days * 864e5).toISOString().slice(0, 10) : '';
-  main.innerHTML = top(isInv ? 'Bill ' + b.number : 'Quotation ' + b.number, `<button class="btn dark" onclick="print()">Print / PDF</button>
+  const kv = rows => `<div class="kv">${rows.filter(Boolean).map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>`;
+  const items = L.map((l, i) => `<tr><td>${i + 1}</td>
+    <td class="item"><b>${esc(l.desc || (l.metal_type === 'gold' ? 'Gold jewellery' : 'Silver article'))}</b>${l.pcs > 1 ? ` × ${l.pcs} pcs` : ''}${l.huid ? `<div class="sub">HUID ${esc(l.huid)}</div>` : ''}</td>
+    <td class="wide">${esc(l.hsn)}</td><td>${esc(l.purity)}</td><td class="n">${W(l.gross_mg)}</td><td class="n wide">${l.less_mg ? W(l.less_mg) : '—'}</td>
+    <td class="n">${W(l.net_mg)}</td><td class="n">${M(l.rate)}</td><td class="n">${M(value(l))}</td>
+    <td class="n">${M(l.making)}${l.making_type === 'pct' ? `<div class="sub">${esc(l.making_in)}%</div>` : l.making_type === 'per_g' && l.making_in ? `<div class="sub">₹${esc(l.making_in)}/g</div>` : ''}</td>
+    <td class="n wide">${l.stone + l.hallmark ? M(l.stone + l.hallmark) : '—'}</td><td class="n wide">${l.discount ? M(l.discount) : '—'}</td><td class="n"><b>${M(l.amount)}</b></td></tr>`).join('');
+  const itemTotal = `<tr class="total"><td></td><td>Total · ${sum('pcs')} pcs</td><td class="wide"></td><td></td><td class="n">${W(sum('gross_mg'))}</td><td class="n wide">${W(sum('less_mg'))}</td>
+    <td class="n">${W(sum('net_mg'))}</td><td></td><td class="n">${M(sum('metal') + sum('wastage'))}</td><td class="n">${M(sum('making'))}</td><td class="n wide">${M(sum('stone') + sum('hallmark'))}</td><td class="n wide">${M(sum('discount'))}</td><td class="n">${M(c.taxable)}</td></tr>`;
+  const oldT = c.oldLines.length ? `<div class="sec">Purana gold / chandi (exchange)</div><table class="items"><thead><tr><th>#</th><th>Item</th><th>Metal</th><th class="n">Gross wt</th><th class="n wide">Less wt</th><th class="n">Net wt</th><th class="n">Purity %</th><th class="n">Wastage/cut</th><th class="n">Fine wt</th><th class="n wide">Rate ₹/g (24K/999)</th><th class="n">Value ₹</th></tr></thead><tbody>
+    ${c.oldLines.map((o, i) => `<tr><td>${i + 1}</td><td>${esc(o.desc || 'Purana gehna')}</td><td>${o.metal_type === 'gold' ? 'Gold' : 'Silver'}</td><td class="n">${W(o.gross_mg)}</td><td class="n wide">${W(o.less_mg)}</td><td class="n">${W(o.net_mg)}</td>
+      <td class="n">${(o.purity_bp / 100).toFixed(2)}</td><td class="n">${o.cut_type === 'g' ? W(o.cut) + ' g' : o.cut / 100 + '%'}</td><td class="n">${W(o.fine_mg)}</td><td class="n wide">${M(o.rate)}</td><td class="n">${M(o.value)}</td></tr>`).join('')}
+    <tr class="total"><td></td><td colspan="2">Total (round)</td><td class="n">${W(c.oldLines.reduce((x, o) => x + o.gross_mg, 0))}</td><td class="wide"></td><td class="n">${W(c.oldLines.reduce((x, o) => x + o.net_mg, 0))}</td><td></td><td></td><td class="n">${W(c.oldLines.reduce((x, o) => x + o.fine_mg, 0))}</td><td class="wide"></td><td class="n">${M(b.old_value)}</td></tr></tbody></table>` : '';
+  const r = (k, v, cls = '') => `<tr class="${cls}"><td>${k}</td><td class="n">${v}</td></tr>`;
+  const paidRows = isInv ? payments.map(p => r(`Received: ${MODE_NAME[p.mode]}${p.date !== b.date ? ' (' + p.date + ')' : ''}`, M(p.amount))).join('') : '';
+  const stamp = b.status === 'cancelled' ? `<div class="stamp">CANCELLED</div>` : b.status === 'converted' ? `<div class="stamp soft">INVOICE BAN CHUKA</div>` : '';
+
+  main.innerHTML = top(isInv ? 'Bill ' + b.number : 'Quotation ' + b.number, `
+      ${isInv ? `<label class="sr" for="copy">Copy</label><select id="copy" style="width:auto">${COPIES.map(x => opt(x, x[0] + x.slice(1).toLowerCase(), copy)).join('')}</select>` : ''}
+      <button class="btn dark" onclick="print()">Print / PDF</button>
       <button class="btn" id="thermal">80mm thermal</button>
       ${isInv && b.status === 'active' && isOwner() ? '<button class="btn danger" id="cancel">Cancel</button>' : ''}
       ${!isInv && b.status === 'active' && canWrite() ? '<button class="btn primary" id="convert">Invoice banao</button>' : ''}`) + `
     <div id="extra" class="noprint"></div>
-    <div class="doc">${docHeader(s, isInv ? 'TAX INVOICE' : 'QUOTATION', b.number, b.date, validTill ? `<div>Valid till: ${validTill}</div>` : '')}
-      ${b.status === 'cancelled' ? `<p><span class="cancelled">CANCELLED</span> ${esc(b.cancel_reason)}</p>` : ''}
-      ${b.status === 'converted' ? `<p><span class="tag">Invoice ban chuka hai</span></p>` : ''}
-      <div><b>${esc(b.customer_name || 'Cash customer')}</b> ${b.mobile ? '· ' + esc(b.mobile) : ''}<br>${esc(b.address)}
-        ${b.gstin ? `<br>GSTIN: ${esc(b.gstin)}` : ''}${b.pan ? ` · PAN: ${esc(b.pan)}` : ''}<br>Place of supply: ${esc(b.state_code || s.shop.state_code)}</div>
-      ${saleTable('gold')}${saleTable('silver')}${oldT}
-      <div class="foot"><div>
-        ${isInv && s.bank.account_no ? `<div class="sec">Bank details</div>${esc(s.bank.account_name)}<br>${esc(s.bank.bank)} · ${esc(s.bank.branch)}<br>A/c ${esc(s.bank.account_no)} · IFSC ${esc(s.bank.ifsc)}` : ''}
-        ${qr ? `<div class="sec">UPI se do</div><img src="${qr}" alt="UPI QR, amount ₹${M(isInv ? open : b.payable)}" width="140" height="140"><div>₹${M(isInv ? open : b.payable)} · ${esc(s.upi.id)}</div>` : ''}
-        ${b.gstin && isInv ? '<p><b>IRN:</b> pending</p>' : ''}
-      </div><div><table class="sumbox">
-        ${r('Taxable', M(b.taxable))}${Number(b.igst) ? r('IGST 3%', M(b.igst)) : r('CGST 1.5%', M(b.cgst)) + r('SGST 1.5%', M(b.sgst))}
-        ${r('Round off', M(b.round_off))}${r('Total', '₹' + M(b.total), 1)}
-        ${Number(b.old_value) ? r('Purana gold (−)', M(b.old_value)) + r('Dena hai', '₹' + M(b.payable), 1) : ''}
-        ${isInv ? payments.map(p => r(MODE_NAME[p.mode] + (p.date !== b.date ? ' (' + p.date + ')' : ''), M(p.amount))).join('') + (Number(b.udhaar) ? r('Udhaar', M(b.udhaar)) + r('Abhi baaki', '₹' + M(open), 1) : '') : ''}
-      </table><p style="font-size:12px">${esc(words)}</p></div></div>
-      <p style="font-size:11.5px;margin-top:14px">${esc(s.bill.terms)}</p>
-      <div style="display:flex;justify-content:space-between;margin-top:30px"><span>Customer</span><span>For ${esc(s.shop.name)} · ${esc(b.staff)}</span></div>
-    </div>`;
+    <article class="doc inv">${stamp}
+      ${docHeader(s, isInv ? 'TAX INVOICE' : 'QUOTATION', isInv ? `<div class="copy">${esc(copy)}</div>` : validTill ? `<div class="copy">Valid till ${esc(validTill)}</div>` : '')}
+      <section class="inv-meta">
+        <div><div class="lbl">Customer (billed to)</div>
+          <div class="cust">${esc(b.customer_name || 'Cash customer')}</div>
+          ${kv([b.mobile && ['Mobile', esc(b.mobile)], b.address && ['Address', esc(b.address)], b.gstin && ['GSTIN', esc(b.gstin)], b.pan && ['PAN', esc(b.pan)],
+            ['State code', esc(b.state_code || s.shop.state_code)]])}</div>
+        <div>${kv([[isInv ? 'Invoice no' : 'Quotation no', esc(b.number)], ['Date', esc(b.date)], ['Place of supply', esc(b.state_code || s.shop.state_code) + (Number(b.igst) ? ' (inter-state)' : '')],
+          ['Rate today', rates], ['Sales person', esc(b.staff)]])}</div>
+      </section>
+      <table class="items"><thead><tr><th>#</th><th>Item / HUID</th><th class="wide">HSN</th><th>Purity</th><th class="n">Gross wt</th><th class="n wide">Stone/ less wt</th><th class="n">Net wt</th>
+        <th class="n">Rate ₹/g</th><th class="n">Metal value</th><th class="n">Making</th><th class="n wide">Stone + HM ₹</th><th class="n wide">Discount</th><th class="n">Amount ₹</th></tr></thead>
+        <tbody>${items}${itemTotal}</tbody></table><div class="unit">Weight gram mein (0.001 g tak). HM = BIS hallmark charge.</div>
+      ${oldT}
+      <section class="inv-foot">
+        <div>
+          <div class="lbl">Amount in words</div><p class="words">${esc(words)}</p>
+          ${isInv && s.bank.account_no ? `<div class="lbl">Bank details</div>${kv([['Name', esc(s.bank.account_name || s.shop.name)], ['Bank', esc(s.bank.bank) + (s.bank.branch ? ', ' + esc(s.bank.branch) : '')], ['A/c no', esc(s.bank.account_no)], ['IFSC', esc(s.bank.ifsc)]])}` : ''}
+          ${qr ? `<div class="qr"><img src="${qr}" alt="UPI QR, amount ₹${M(isInv ? open : b.payable)}" width="112" height="112"><div><div class="lbl">UPI se payment</div><b>₹${M(isInv ? open : b.payable)}</b><br>${esc(s.upi.id)}</div></div>` : ''}
+        </div>
+        <div>
+          <table class="sumbox"><tbody>
+            <tr class="head"><td colspan="2">Invoice summary</td></tr>
+            ${r('Gross value', M(grossValue))}${sum('discount') ? r('Less: discount', '− ' + M(sum('discount'))) : ''}${r('Taxable value', M(c.taxable))}
+            ${Number(b.igst) ? r(`IGST ${gstPct}%`, M(b.igst)) : r(`CGST ${gstPct / 2}%`, M(b.cgst)) + r(`SGST ${gstPct / 2}%`, M(b.sgst))}
+            ${r('Round off', (Number(b.round_off) >= 0 ? '+ ' : '− ') + M(Math.abs(b.round_off)))}${r(isInv ? 'Invoice total' : 'Quotation total', '₹ ' + M(b.total), 'big')}
+            ${Number(b.old_value) || isInv ? '<tr class="head"><td colspan="2">Settlement</td></tr>' : ''}
+            ${Number(b.old_value) ? r('Less: old gold/silver', '− ' + M(b.old_value)) + r('Net payable', '₹ ' + M(b.payable), 'mid') : ''}
+            ${paidRows}${isInv ? r('Balance due (udhaar)', '₹ ' + M(open), open > 0 ? 'mid' : '') : ''}
+          </tbody></table>
+        </div>
+      </section>
+      <p class="decl">${esc(s.bill.declaration)}</p>
+      <ol class="terms">${lines2list(s.bill.terms).slice(0, 3).map(t => `<li>${esc(t)}</li>`).join('')}</ol>
+      <section class="sign"><div>Customer signature</div><div>For ${esc(s.shop.name)}<br><br><br>Authorised signatory</div></section>
+    </article>
+    ${lines2list(s.bill.terms).length || lines2list(s.bill.assurance).length ? `<article class="doc inv page2">
+      ${docHeader(s, 'TERMS & ASSURANCE', `<div class="copy">${esc(b.number)}</div>`)}
+      ${lines2list(s.bill.terms).length ? `<div class="sec">Terms and conditions</div><ol class="terms big">${lines2list(s.bill.terms).map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
+      ${lines2list(s.bill.assurance).length ? `<div class="sec">Hamara bharosa (assurance)</div><ul class="terms big">${lines2list(s.bill.assurance).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+      <section class="sign"><div>Customer signature</div><div>For ${esc(s.shop.name)}</div></section></article>` : ''}`;
   document.getElementById('thermal').onclick = () => document.body.classList.toggle('thermal');
+  const cp = document.getElementById('copy');
+  if (cp) cp.onchange = e => { sessionStorage.setItem('copy', e.target.value); document.querySelector('.inv .copy').textContent = e.target.value; };
   const ex = document.getElementById('extra');
   const cb = document.getElementById('cancel');
   if (cb) cb.onclick = () => {
@@ -331,11 +405,11 @@ async function purchaseForm() {
   const rt = await api('/api/rates');
   const r24 = rt.rates.find(r => r.metal === 'gold' && r.purity === '24K'), r999 = rt.rates.find(r => r.metal === 'silver' && r.purity === '999');
   const draw = () => {
-    document.getElementById('pl').innerHTML = `<div class="scroll"><table class="lines"><thead><tr><th>Metal</th><th>Gehna</th><th>Gross g</th><th>Less g</th><th>Purity %</th><th>Cut</th><th></th><th class="n">Value</th><th></th></tr></thead><tbody>
+    document.getElementById('pl').innerHTML = `<div class="scroll"><table class="lines"><thead><tr><th>Metal</th><th>Gehna</th><th>Gross g</th><th>Less g</th><th>Purity %</th><th>Wastage/cut</th><th></th><th class="n">Value</th><th></th></tr></thead><tbody>
       ${st.lines.map((o, i) => `<tr><td><select data-k="metal" data-i="${i}" aria-label="Metal">${opt('gold', 'Gold', o.metal)}${opt('silver', 'Chandi', o.metal)}</select></td>
       <td><input data-k="desc" data-i="${i}" value="${esc(o.desc)}" aria-label="Gehna"></td><td><input data-k="gross" data-i="${i}" value="${esc(o.gross)}" inputmode="decimal" aria-label="Gross"></td>
       <td><input data-k="less" data-i="${i}" value="${esc(o.less)}" inputmode="decimal" aria-label="Less"></td><td><input data-k="purity" data-i="${i}" value="${esc(o.purity)}" inputmode="decimal" aria-label="Purity"></td>
-      <td><select data-k="cutType" data-i="${i}" aria-label="Cut type">${opt('pct', '% cut', o.cutType)}${opt('g', 'gram cut', o.cutType)}</select></td><td><input data-k="cut" data-i="${i}" value="${esc(o.cut)}" inputmode="decimal" aria-label="Cut"></td>
+      <td><select data-k="cutType" data-i="${i}" aria-label="Cut type">${opt('pct', '% wastage', o.cutType)}${opt('g', 'gram wastage', o.cutType)}</select></td><td><input data-k="cut" data-i="${i}" value="${esc(o.cut)}" inputmode="decimal" aria-label="Cut"></td>
       <td class="n" id="pv-${i}">—</td><td><button type="button" class="btn small danger" data-rm="${i}" aria-label="Hatao">×</button></td></tr>`).join('')}</tbody></table></div>
       <p style="color:var(--muted);font-size:13px">Rate: gold 24K ₹${r24 ? M(r24.paise_per_g) : '—'}/g, chandi 999 ₹${r999 ? M(r999.paise_per_g) : '—'}/g</p>`;
   };
@@ -362,20 +436,33 @@ async function purchaseForm() {
 }
 async function purchaseList() {
   const rows = await api('/api/purchases');
-  main.innerHTML = top('Kharid vouchers', canWrite() ? '<a class="btn primary" href="#/new/purchase">+ Naya voucher</a>' : '') + `<div class="card">${table(['Number', 'Date', 'Naam', 'Mobile', 'Total'],
-    rows.map(p => `<tr><td><a href="#/purchase/${p.id}">${esc(p.number)}</a></td><td>${esc(p.date)}</td><td>${esc(p.name)}</td><td>${esc(p.mobile)}</td><td class="n">${M(p.total)}</td></tr>`), { num: [4] })}</div>`;
+  main.innerHTML = top('Kharid vouchers', canWrite() ? '<a class="btn primary" href="#/new/purchase">+ Naya voucher</a>' : '') + `<div class="card">${table(['Number', 'Date', 'Naam', 'Mobile', 'Total', ''],
+    rows.map(p => `<tr><td><a href="#/purchase/${p.id}">${esc(p.number)}</a></td><td>${esc(p.date)}</td><td>${esc(p.name)}</td><td>${esc(p.mobile)}</td><td class="n">${M(p.total)}</td><td>${p.status === 'cancelled' ? '<span class="tag">cancelled</span>' : ''}</td></tr>`), { num: [4] })}</div>`;
 }
 async function purchaseView(id) {
   const { purchase: p, settings: s, words } = await api('/api/purchases/' + id);
-  main.innerHTML = top('Voucher ' + p.number, '<button class="btn dark" onclick="print()">Print / PDF</button>') + `<div class="doc">
-    ${docHeader(s, 'PURCHASE VOUCHER', p.number, p.date)}
-    <p><b>${esc(p.name)}</b> · ${esc(p.mobile)} ${p.id_last4 ? '· ID xxxx' + esc(p.id_last4) : ''} · Test: ${esc(p.test_method)}</p>
-    ${table(['Gehna', 'Metal', 'Gross', 'Less', 'Net', 'Purity %', 'Cut', 'Fine g', 'Rate', 'Value'], p.data.lines.map(o => `<tr><td>${esc(o.desc)}</td><td>${o.metal_type === 'gold' ? 'Gold' : 'Chandi'}</td>
-      <td class="n">${W(o.gross_mg)}</td><td class="n">${W(o.less_mg)}</td><td class="n">${W(o.net_mg)}</td><td class="n">${(o.purity_bp / 100).toFixed(2)}</td><td class="n">${o.cut_type === 'g' ? W(o.cut) + ' g' : o.cut / 100 + '%'}</td>
-      <td class="n">${W(o.fine_mg)}</td><td class="n">${M(o.rate)}</td><td class="n">${M(o.value)}</td></tr>`).concat(`<tr class="total"><td colspan="9">Kul (round)</td><td class="n">₹${M(p.total)}</td></tr>`), { num: [2, 3, 4, 5, 6, 7, 8, 9] })}
-    <p>${esc(words)}</p><p>Payment: ${p.data.payments.map(x => MODE_NAME[x.mode] + ' ₹' + M(x.amount)).join(', ') || 'abhi nahi'}</p>
-    <p style="font-size:12px">GST: aam aadmi se purana gehna kharid par RCM nahi.</p>
-    <div style="display:flex;justify-content:space-between;margin-top:30px"><span>Bechne wale ka sign</span><span>For ${esc(s.shop.name)}</span></div></div>`;
+  const cancelled = p.status === 'cancelled';
+  main.innerHTML = top('Voucher ' + p.number, `<button class="btn dark" onclick="print()">Print / PDF</button>
+    ${!cancelled && isOwner() && p.date === today() ? '<button class="btn danger" id="pcancel">Cancel</button>' : ''}`) + `<div id="extra" class="noprint"></div><article class="doc inv">
+    ${cancelled ? '<div class="stamp">CANCELLED</div>' : ''}
+    ${docHeader(s, 'PURCHASE VOUCHER', `<div class="copy">${esc(p.number)} · ${esc(p.date)}</div>`)}
+    <section class="inv-meta"><div><div class="lbl">Bechne wala (seller)</div><div class="cust">${esc(p.name)}</div>
+      <div class="kv"><span>Mobile</span><b>${esc(p.mobile)}</b>${p.id_last4 ? `<span>ID proof</span><b>xxxx${esc(p.id_last4)}</b>` : ''}</div></div>
+      <div><div class="kv"><span>Voucher no</span><b>${esc(p.number)}</b><span>Date</span><b>${esc(p.date)}</b><span>Test</span><b>${esc(p.test_method)}</b></div></div></section>
+    <table class="items"><thead><tr><th>#</th><th>Item</th><th>Metal</th><th class="n">Gross wt</th><th class="n">Less wt</th><th class="n">Net wt</th><th class="n">Purity %</th><th class="n">Wastage/cut</th><th class="n">Fine wt</th><th class="n">Rate ₹/g</th><th class="n">Value ₹</th></tr></thead><tbody>
+    ${p.data.lines.map((o, i) => `<tr><td>${i + 1}</td><td>${esc(o.desc)}</td><td>${o.metal_type === 'gold' ? 'Gold' : 'Silver'}</td><td class="n">${W(o.gross_mg)}</td><td class="n">${W(o.less_mg)}</td><td class="n">${W(o.net_mg)}</td>
+      <td class="n">${(o.purity_bp / 100).toFixed(2)}</td><td class="n">${o.cut_type === 'g' ? W(o.cut) + ' g' : o.cut / 100 + '%'}</td><td class="n">${W(o.fine_mg)}</td><td class="n">${M(o.rate)}</td><td class="n">${M(o.value)}</td></tr>`).join('')}
+    <tr class="total"><td></td><td colspan="9">Total (round)</td><td class="n">₹ ${M(p.total)}</td></tr></tbody></table>
+    <section class="inv-foot"><div><div class="lbl">Amount in words</div><p class="words">${esc(words)}</p></div>
+      <div><table class="sumbox"><tbody>${p.data.payments.map(x => `<tr><td>Paid: ${MODE_NAME[x.mode]}</td><td class="n">${M(x.amount)}</td></tr>`).join('') || '<tr><td>Paid</td><td class="n">abhi nahi</td></tr>'}</tbody></table></div></section>
+    <p class="decl">Maine upar likha saamaan apni marzi se becha hai aur ye mera apna hai. GST: aam aadmi se purana gehna kharid par RCM nahi.</p>
+    <section class="sign"><div>Bechne wale ka sign</div><div>For ${esc(s.shop.name)}<br><br><br>Authorised signatory</div></section></article>`;
+  const pc = document.getElementById('pcancel');
+  if (pc) pc.onclick = () => {
+    const ex = document.getElementById('extra');
+    ex.innerHTML = `<form class="card row" id="pcf"><div><label for="pcr">Cancel ka kaaran</label><input id="pcr" name="reason" required></div><button class="btn danger" style="flex:0 0 auto">Pakka cancel</button><span class="err" id="pcerr"></span></form>`;
+    document.getElementById('pcf').onsubmit = async e => { e.preventDefault(); try { await post(`/api/purchases/${id}/cancel`, form(e.target)); route(); } catch (x) { document.getElementById('pcerr').textContent = x.message; } };
+  };
 }
 
 // ---------------- parties ----------------
@@ -426,21 +513,78 @@ async function partyView(id) {
 // ---------------- udhaar & girvi ----------------
 async function udhaar() {
   const rows = (await api('/api/udhaar')).filter(u => u.balance > 0);
-  main.innerHTML = top('Udhaar list', '<a class="btn" href="/api/reports/udhaar?format=csv">Excel</a>') + `<div class="card">${table(['Party', 'Mobile', 'Baaki', '0-30', '31-60', '61-90', '90+', 'Din', ''],
+  main.innerHTML = top('Udhaar list', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button>') + `<div class="card">${table(['Party', 'Mobile', 'Baaki', '0-30', '31-60', '61-90', '90+', 'Din', ''],
     rows.map(u => `<tr><td><a href="#/party/${u.id}">${esc(u.name)}</a></td><td>${esc(u.mobile)}</td><td class="n"><b>${M(u.balance)}</b></td>${['0-30', '31-60', '61-90', '90+'].map(k => `<td class="n">${u.buckets[k] ? M(u.buckets[k]) : ''}</td>`).join('')}
       <td class="n">${u.oldestDays ?? ''}</td><td>${u.overdue ? '<span class="tag bad">Overdue</span>' : ''}</td></tr>`), { num: [2, 3, 4, 5, 6, 7], empty: 'Kisi ka udhaar baaki nahi' })}</div>`;
 }
+const G_STATUS = { chalu: 'Chalu', chhuda: 'Chhuda', neelam: 'Neelam' };
 async function girvi() {
-  const rows = await api('/api/girvi');
-  main.innerHTML = top('Girvi (purana record)') + `<div class="card"><p style="color:var(--muted)">Naya girvi dena is software mein nahi hai (licence chahiye). Yahan sirf import kiya hua purana record hai. Byaaj: saada, har shuru hua mahina.</p>
-    ${table(['No', 'Naam', 'Mobile', 'Date', 'Saamaan', 'Metal', 'Net g', 'Mool', 'Byaaj %', 'Mahine', 'Byaaj ab tak', 'Jama', 'Status', ''], rows.map(g => `<tr><td>${esc(g.old_no)}</td><td>${esc(g.name)}</td><td>${esc(g.mobile)}</td>
-      <td>${esc(g.date)}</td><td>${esc(g.item)}</td><td>${esc(g.metal)}</td><td class="n">${W(g.net_mg)}</td><td class="n">${M(g.principal)}</td><td class="n">${(g.rate_bp / 100).toFixed(2)}</td>
-      <td class="n">${g.months ?? ''}</td><td class="n">${g.interest != null ? M(g.interest) : ''}</td><td class="n">${M(g.paid)}</td><td>${esc(g.status)}${g.status === 'chalu' && g.months > 12 ? ' <span class="tag bad">Purani</span>' : ''}</td>
-      <td>${g.status === 'chalu' && isOwner() ? `<button class="btn small" data-g="${g.id}" data-s="chhuda">Chhuda</button> <button class="btn small danger" data-g="${g.id}" data-s="neelam">Neelam</button>` : ''}</td></tr>`), { num: [6, 7, 8, 9, 10, 11], empty: 'Girvi ka koi record nahi. Import se laao.' })}</div>`;
-  main.onclick = async e => {
-    const { g, s } = e.target.dataset; if (!g) return;
-    if (!confirm(`Girvi ko "${s}" mark karein?`)) return;
-    try { await post(`/api/girvi/${g}/status`, { status: s }); route(); } catch (x) { alert(x.message); }
+  const qs = new URLSearchParams(sessionStorage.getItem('gq') || 'status=chalu');
+  const rows = await api('/api/girvi?' + qs);
+  const chalu = rows.filter(g => g.status === 'chalu');
+  const tot = k => chalu.reduce((s, g) => s + Number(g[k]), 0);
+  main.innerHTML = top('Girvi', '<button class="btn" data-dl="/api/reports/girvi?format=csv">Excel</button>' + (isOwner() ? '<a class="btn" href="#/import">Purani girvi import</a>' : '')) + `
+    <div class="grid g4" style="margin-bottom:16px">
+      <div class="kpi dark"><span>Chalu girvi (is list mein)</span><b>${chalu.length}</b></div>
+      <div class="kpi"><span>Kul mool</span><b>₹${M(tot('principal'))}</b></div>
+      <div class="kpi"><span>Aaj tak byaaj</span><b>₹${M(tot('interest'))}</b></div>
+      <div class="kpi"><span>Aaj chhudane par kul</span><b>₹${M(tot('due'))}</b></div>
+    </div>
+    <form id="gf" class="card row"><div><label for="gq">Dhoondo (number, naam, mobile, saamaan)</label><input id="gq" name="q" value="${esc(qs.get('q') || '')}"></div>
+      <div><label for="gs">Haalat</label><select id="gs" name="status">${opt('', 'Sab')}${Object.entries(G_STATUS).map(([k, v]) => opt(k, v, qs.get('status') || '')).join('')}</select></div>
+      <button class="btn" style="flex:0 0 auto">Dhoondo</button></form>
+    <div class="card">${table(['No', 'Naam', 'Date', 'Saamaan', 'Net g', 'Mool', 'Byaaj %', 'Mahine', 'Byaaj', 'Jama', 'Aaj baaki', 'Haalat'], rows.map(g => `<tr>
+      <td><a href="#/girvi/${g.id}">${esc(g.old_no)}</a></td><td>${esc(g.name)}<div class="sub">${esc(g.mobile)}</div></td><td>${esc(g.date)}</td><td>${esc(g.item)}<div class="sub">${esc(g.metal)}</div></td>
+      <td class="n">${W(g.net_mg)}</td><td class="n">${M(g.principal)}</td><td class="n">${(g.rate_bp / 100).toFixed(2)}</td><td class="n">${g.months}</td><td class="n">${M(g.interest)}</td><td class="n">${M(g.paid)}</td>
+      <td class="n"><b>${g.status === 'chalu' ? M(g.due) : '—'}</b></td><td><span class="tag ${g.status === 'chalu' ? 'ok' : ''}">${G_STATUS[g.status]}</span>${g.old ? ' <span class="tag bad">Purani</span>' : ''}</td></tr>`),
+    { num: [4, 5, 6, 7, 8, 9, 10], empty: 'Koi girvi nahi mili. Purana record Import se laao.' })}
+    <p class="muted" style="margin:10px 0 0">Naya girvi dena is software mein nahi hai (licence chahiye). Byaaj ka tareeka Settings → Girvi mein.</p></div>`;
+  document.getElementById('gf').onsubmit = e => { e.preventDefault(); sessionStorage.setItem('gq', new URLSearchParams(form(e.target))); route(); };
+}
+
+async function girviView(id) {
+  const { girvi: g, payments, settings: s } = await api('/api/girvi/' + id);
+  const chalu = g.status === 'chalu';
+  const method = { month: 'har shuru hua mahina', day: 'din ke hisaab se', compound: 'saal par byaaj judta hai (chakravriddhi)' }[s.girvi.method] || s.girvi.method;
+  const kv = rows => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</div>`;
+  main.innerHTML = top('Girvi ' + g.old_no, '<button class="btn dark" onclick="print()">Receipt print</button><a class="btn" href="#/girvi">← Sab girvi</a>') + `
+    ${chalu && canWrite() ? `<div class="grid g2 noprint" style="align-items:start">
+      <form class="card" id="gj"><h2>Jama (byaaj / thoda mool)</h2><div class="row">
+        <div><label for="ja">Amount ₹</label><input id="ja" name="amount" inputmode="decimal" required></div>
+        <div><label for="jm">Mode</label><select id="jm" name="mode">${MODES.map(m => opt(m, MODE_NAME[m])).join('')}</select></div>
+        <div><label for="jn">Note</label><input id="jn" name="note"></div></div><p id="jmsg"></p><button class="btn primary">Jama karo</button></form>
+      <form class="card" id="gr"><h2>Chhudao (poora hisaab)</h2><p>Aaj kul banta hai: <b>₹${M(g.due)}</b></p><div class="row">
+        <div><label for="ra">Mila ₹</label><input id="ra" name="amount" inputmode="decimal" value="${(g.due / 100).toFixed(2)}"></div>
+        <div><label for="rm">Mode</label><select id="rm" name="mode">${MODES.map(m => opt(m, MODE_NAME[m])).join('')}</select></div>
+        ${isOwner() ? '<div><label for="rw">Maafi ₹ (owner)</label><input id="rw" name="waive" inputmode="decimal" value="0"></div>' : ''}</div>
+        <p id="rmsg"></p><button class="btn primary">Saamaan wapas do · chhuda</button>
+        ${isOwner() ? ' <button type="button" class="btn danger" id="gn">Neelam</button>' : ''}</form></div>` : ''}
+    <article class="doc inv">${docHeader(s, 'GIRVI STATEMENT', `<div class="copy">${esc(g.old_no)} · ${esc(today())}</div>`)}
+      <section class="inv-meta"><div><div class="lbl">Girvi rakhne wala</div><div class="cust">${esc(g.name)}</div>${kv([['Mobile', esc(g.mobile)], ['Pata', esc(g.address)]])}</div>
+        <div>${kv([['Girvi no', esc(g.old_no)], ['Date', esc(g.date)], ['Haalat', G_STATUS[g.status] + (g.released_on ? ' · ' + esc(g.released_on) : '')], ['Saamaan', esc(g.item)], ['Metal', esc(g.metal)],
+          ['Weight', `${W(g.gross_mg)} g gross · ${W(g.net_mg)} g net`]])}</div></section>
+      <table class="sumbox" style="max-width:420px;margin-left:auto"><tbody>
+        <tr><td>Mool (principal)</td><td class="n">${M(g.principal)}</td></tr>
+        <tr><td>Byaaj ${(g.rate_bp / 100).toFixed(2)}% mahina · ${g.months} mahine (${g.days} din)<div class="sub">${esc(method)}</div></td><td class="n">${M(g.interest)}</td></tr>
+        <tr><td>Ab tak jama</td><td class="n">− ${M(g.paid)}</td></tr>
+        <tr class="big"><td>${chalu ? 'Aaj chhudane par' : 'Baaki'}</td><td class="n">₹ ${M(chalu ? g.due : 0)}</td></tr></tbody></table>
+      <div class="sec">Len-den</div>
+      ${table(['Date', 'Kya', 'Mode', 'Amount', 'Note', 'Kisne'], payments.map(p => `<tr><td>${esc(p.date)}</td><td>${esc(p.kind)}</td><td>${esc(MODE_NAME[p.mode] || '')}</td><td class="n">${M(p.amount)}</td><td>${esc(p.note)}</td><td>${esc(p.user)}</td></tr>`),
+        { num: [3], empty: Number(g.paid) ? 'Import se pehle ka jama upar "Ab tak jama" mein hai.' : 'Abhi koi len-den nahi' })}
+      ${g.note ? `<p><b>Note:</b> ${esc(g.note)}</p>` : ''}
+      <section class="sign"><div>Girvi rakhne wale ka sign</div><div>For ${esc(s.shop.name)}</div></section></article>`;
+  const done = () => route();
+  const gj = document.getElementById('gj');
+  if (gj) gj.onsubmit = async e => { e.preventDefault(); try { await post(`/api/girvi/${id}/payment`, form(gj)); done(); } catch (x) { flash(document.getElementById('jmsg'), x.message); } };
+  const gr = document.getElementById('gr');
+  if (gr) gr.onsubmit = async e => {
+    e.preventDefault(); if (!confirm('Saamaan wapas dena hai aur girvi band karni hai?')) return;
+    try { await post(`/api/girvi/${id}/release`, form(gr)); done(); } catch (x) { flash(document.getElementById('rmsg'), x.message); }
+  };
+  const gn = document.getElementById('gn');
+  if (gn) gn.onclick = async () => {
+    const note = prompt('Neelami ka note (kab, kisko, kitne mein):'); if (!note) return;
+    try { await post(`/api/girvi/${id}/neelam`, { note }); done(); } catch (x) { alert(x.message); }
   };
 }
 
@@ -451,11 +595,11 @@ async function reports() {
   const t = today(), first = t.slice(0, 8) + '01';
   main.innerHTML = top('Reports') + `<form id="rf" class="card row noprint"><div><label for="rn">Report</label><select id="rn" name="name">${Object.entries(REPORTS).map(([k, v]) => opt(k, v)).join('')}</select></div>
     <div><label for="rfrom">Se</label><input id="rfrom" type="date" name="from" value="${first}"></div><div><label for="rto">Tak</label><input id="rto" type="date" name="to" value="${t}"></div>
-    <button class="btn primary" style="flex:0 0 auto">Dikhao</button><a class="btn" id="csv" style="flex:0 0 auto">Excel</a><button type="button" class="btn dark" style="flex:0 0 auto" onclick="print()">PDF</button></form><div id="rout"></div>`;
+    <button class="btn primary" style="flex:0 0 auto">Dikhao</button><button type="button" class="btn" id="csv" style="flex:0 0 auto">Excel</button><button type="button" class="btn dark" style="flex:0 0 auto" onclick="print()">PDF</button></form><div id="rout"></div>`;
   const rf = document.getElementById('rf');
   const run = async () => {
     const qs = new URLSearchParams(form(rf)); const name = qs.get('name'); qs.delete('name');
-    document.getElementById('csv').href = `/api/reports/${name}?${qs}&format=csv`;
+    document.getElementById('csv').dataset.dl = `/api/reports/${name}?${qs}&format=csv`;
     const r = await api(`/api/reports/${name}?${qs}`);
     document.getElementById('rout').innerHTML = `<div class="doc" style="max-width:none"><h1>${esc(r.title)}</h1><p>${esc(r.from)} se ${esc(r.to)}</p>
       ${r.sections.map(s => `${s.title ? `<div class="sec">${esc(s.title)}</div>` : ''}${table(s.columns, s.rows.map(row => `<tr>${row.map(c => `<td class="${/^-?[\d,]+\.\d{2,3}$/.test(c) ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`)
@@ -468,7 +612,7 @@ async function reports() {
 // ---------------- import ----------------
 async function importView() {
   main.innerHTML = top('Purana data import (udhaar / girvi)') + `<div class="card"><ol style="margin:0;padding-left:20px">
-      <li>Template download karo: <a href="/api/import/template/udhaar">Udhaar template</a> · <a href="/api/import/template/girvi">Girvi template</a></li>
+      <li>Template download karo: <a href="#" data-dl="/api/import/template/udhaar">Udhaar template</a> · <a href="#" data-dl="/api/import/template/girvi">Girvi template</a></li>
       <li>Excel mein bharo aur <b>CSV</b> (Save as → CSV UTF-8) mein save karo. Tareekh DD-MM-YYYY. Ek baar mein 2,000 line tak.</li>
       <li>Upload karke "Jaancho" dabao. Sab line sahi ho tabhi "Save" chalega. Aaj ka batch wapas bhi liya ja sakta hai.</li></ol></div>
     <form id="imf" class="card row"><div><label for="ik">Kya import karna hai</label><select id="ik" name="kind">${opt('udhaar', 'Purana udhaar')}${opt('girvi', 'Purani girvi')}</select></div>
@@ -503,21 +647,33 @@ async function importView() {
 }
 
 // ---------------- settings ----------------
+// [label, type]: type 'text' (default), 'area' (multi-line), or a list of [value, label] for a dropdown.
 const SETTING_FIELDS = {
-  shop: ['Dukaan', { name: 'Naam', tagline: 'Tagline', address: 'Pata', phone: 'Phone', gstin: 'GSTIN', state_code: 'State code (jaise 09 UP)', logo: 'Logo URL' }],
+  shop: ['Dukaan (bill ke upar)', { name: 'Naam', tagline: 'Tagline', address: ['Pata', 'area'], phone: 'Phone', email: 'Email', gstin: 'GSTIN', pan: 'PAN', llpin: 'LLPIN',
+    state_name: 'State', state_code: 'State code (jaise 09 UP)', logo: 'Logo (/logo.png ya URL)' }],
   bank: ['Bank (bill ke neeche)', { account_name: 'Account ka naam', bank: 'Bank', account_no: 'Account number', ifsc: 'IFSC', branch: 'Branch' }],
-  upi: ['UPI (bill par QR)', { id: 'UPI ID', payee: 'Payee naam', qr: 'QR dikhana hai (true/false)' }],
-  gst: ['GST', { rate_bp: 'GST rate (basis point, 300 = 3%)', hsn_gold: 'HSN gold', hsn_silver: 'HSN chandi' }],
-  oldgold: ['Purana gold', { default_cut_type: 'Default cut (pct / g)', default_cut: 'Default cut', default_test: 'Default test' }],
-  bill: ['Bill format', { invoice_prefix: 'Invoice series', quotation_prefix: 'Quotation series', purchase_prefix: 'Voucher series', quotation_valid_days: 'Quotation kitne din valid', terms: 'Terms' }],
-  udhaar: ['Udhaar', { due_days: 'Default due din', reminder: 'Reminder message' }],
+  upi: ['UPI (bill par QR)', { id: 'UPI ID', payee: 'Payee naam', qr: ['Bill par QR', [[true, 'Haan'], [false, 'Nahi']]] }],
+  gst: ['GST', { rate_bp: 'GST rate (basis point, 300 = 3%)', hsn_gold: 'HSN gold gehna', hsn_silver: 'HSN chandi' }],
+  oldgold: ['Purana gold', { default_cut_type: ['Default wastage/cut', [['pct', '% mein'], ['g', 'gram mein']]], default_cut: 'Default wastage/cut', default_test: 'Default test' }],
+  bill: ['Bill format', { invoice_prefix: 'Invoice series', quotation_prefix: 'Quotation series', purchase_prefix: 'Voucher series', quotation_valid_days: 'Quotation kitne din valid',
+    declaration: ['Declaration (bill par)', 'area'], terms: ['Terms (har line ek point; pehli 3 bill par, sab page 2 par)', 'area'], assurance: ['Assurance (page 2, har line ek point)', 'area'] }],
+  udhaar: ['Udhaar', { due_days: 'Default due din', reminder: ['Reminder message', 'area'] }],
+  girvi: ['Girvi byaaj', { method: ['Byaaj ka tareeka', [['month', 'Har shuru hua mahina'], ['day', 'Din ke hisaab se'], ['compound', 'Saal baad byaaj mool mein judta hai']]],
+    min_months: 'Kam se kam mahine ka byaaj', overdue_months: 'Itne mahine baad "purani"' }],
   rules: ['Niyam (paise mein, CA se confirm karke)', { cash_limit: 'Cash limit per din per aadmi (paise)', pan_limit: 'PAN zaroori is total se upar (paise)', staff_discount_limit: 'Staff discount limit per bill (paise)' }],
 };
 async function settings() {
   const s = await api('/api/settings');
+  const field = (k, f, def) => {
+    const [label, type] = Array.isArray(def) ? def : [def, 'text'], id = `s-${k}-${f}`, v = s[k][f];
+    const input = type === 'area' ? `<textarea id="${id}" name="${k}.${f}" rows="${f === 'address' ? 2 : 5}">${esc(v)}</textarea>`
+      : Array.isArray(type) ? `<select id="${id}" name="${k}.${f}">${type.map(([o, l]) => opt(o, l, v)).join('')}</select>`
+        : `<input id="${id}" name="${k}.${f}" value="${esc(v)}">`;
+    return `<div class="${type === 'area' && f !== 'address' ? 'span-all' : ''}"><label for="${id}">${esc(label)}</label>${input}</div>`;
+  };
   main.innerHTML = top('Settings') + `<form id="sf">${Object.entries(SETTING_FIELDS).map(([k, [title, fields]]) => `<div class="card"><h2>${esc(title)}</h2><div class="grid g3">
-    ${Object.entries(fields).map(([f, label]) => `<div><label for="s-${k}-${f}">${esc(label)}</label><input id="s-${k}-${f}" name="${k}.${f}" value="${esc(s[k][f])}"></div>`).join('')}</div></div>`).join('')}
-    <button class="btn primary">Settings save karo</button> <span id="smsg"></span></form>`;
+    ${Object.entries(fields).map(([f, def]) => field(k, f, def)).join('')}</div></div>`).join('')}
+    <div class="savebar"><button class="btn primary">Settings save karo</button> <span id="smsg"></span></div></form>`;
   const sf = document.getElementById('sf');
   sf.onsubmit = async e => {
     e.preventDefault(); const body = {};
@@ -532,19 +688,31 @@ async function settings() {
 // ---------------- users & audit ----------------
 async function users() {
   const rows = await api('/api/users');
-  main.innerHTML = top('Users') + `<div class="grid g2" style="align-items:start"><div class="card">${table(['Naam', 'Username', 'Role', 'Haalat', ''], rows.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td>
-      <td>${u.active ? '<span class="tag ok">Chalu</span>' : '<span class="tag">Band</span>'}</td><td>${u.id !== ME.id ? `<button class="btn small" data-t="${u.id}" data-a="${u.active ? 0 : 1}">${u.active ? 'Band karo' : 'Chalu karo'}</button>` : ''}
-      <button class="btn small" data-pw="${u.id}">Naya password</button></td></tr>`))}</div>
-    <form class="card" id="uf"><h2>Naya user</h2><div class="grid g2"><div><label for="un">Naam</label><input id="un" name="name" required></div>
-      <div><label for="uu">Username</label><input id="uu" name="username" required></div><div><label for="ur">Role</label><select id="ur" name="role">${opt('staff', 'Staff (bill, payment)')}${opt('ca', 'CA (sirf dekhna)')}${opt('owner', 'Owner (sab kuch)')}</select></div>
-      <div><label for="up">Password (10+)</label><input id="up" name="password" type="password" minlength="10" required autocomplete="new-password"></div></div><p id="um"></p><button class="btn primary">User jodo</button></form></div>`;
-  document.getElementById('uf').onsubmit = async e => { e.preventDefault(); try { await post('/api/users', form(e.target)); route(); } catch (x) { flash(document.getElementById('um'), x.message); } };
-  main.onclick = async e => {
-    const { t, a, pw } = e.target.dataset;
+  const roles = [['staff', 'Staff (bill, payment)'], ['ca', 'CA (sirf dekhna)'], ['owner', 'Owner (sab kuch)']];
+  main.innerHTML = top('Users') + `<div class="grid g2" style="align-items:start"><div class="card">${table(['Naam / email', 'Role', 'Login', 'Haalat', ''], rows.map(u => `<tr>
+      <td>${esc(u.name || '—')}<div class="sub">${esc(u.email)}</div></td>
+      <td>${u.id === ME.id ? esc(u.role) : `<select data-role="${u.id}" aria-label="Role">${roles.map(([v]) => opt(v, v, u.role)).join('')}</select>`}</td>
+      <td>${u.joined ? '<span class="tag ok">Login kiya</span>' : '<span class="tag">Abhi nahi</span>'}</td>
+      <td>${u.active ? '<span class="tag ok">Chalu</span>' : '<span class="tag bad">Band</span>'}</td>
+      <td>${u.id !== ME.id ? `<button class="btn small" data-t="${u.id}" data-a="${u.active ? 0 : 1}">${u.active ? 'Band karo' : 'Chalu karo'}</button>` : ''}</td></tr>`))}</div>
+    <form class="card" id="uf"><h2>Naya user jodo</h2><div class="grid g2">
+      <div><label for="ue">Email</label><input id="ue" name="email" type="email" required autocomplete="off"></div>
+      <div><label for="un">Naam</label><input id="un" name="name"></div>
+      <div><label for="ur">Role</label><select id="ur" name="role">${roles.map(([v, l]) => opt(v, l)).join('')}</select></div></div>
+      <p class="muted">Wo isi email se home page par login karega: email par code, phir authenticator app (2FA) lagana zaroori.</p>
+      <p id="um"></p><button class="btn primary">User jodo</button></form></div>`;
+  document.getElementById('uf').onsubmit = async e => {
+    e.preventDefault();
     try {
-      if (t) { await put('/api/users/' + t, { active: Number(a) }); route(); }
-      if (pw) { const p = prompt('Naya password (kam se kam 10 character)'); if (p) { await put('/api/users/' + pw, { password: p }); alert('Password badal gaya'); } }
-    } catch (x) { alert(x.message); }
+      const r = await post('/api/users', form(e.target)); e.target.reset();
+      flash(document.getElementById('um'), r.invited ? 'Jod diya. Invite email chala gaya.' : 'Jod diya. Ab Clerk dashboard → Users → Invite se isi email ko invite bhejo (ya server par CLERK_SECRET_KEY daalo to apne aap jayega).', true);
+      setTimeout(route, 2500);
+    } catch (x) { flash(document.getElementById('um'), x.message); }
+  };
+  main.onchange = async e => { const id = e.target.dataset.role; if (!id) return; try { await put('/api/users/' + id, { role: e.target.value }); } catch (x) { alert(x.message); route(); } };
+  main.onclick = async e => {
+    const { t, a } = e.target.dataset; if (!t) return;
+    try { await put('/api/users/' + t, { active: Number(a) }); route(); } catch (x) { alert(x.message); }
   };
 }
 async function auditView() {
@@ -585,7 +753,10 @@ async function aiView() {
 }
 
 // ---------------- boot ----------------
-document.getElementById('logout').onclick = async () => { await post('/api/logout', {}).catch(() => {}); location.href = '/'; };
+const Clerk = await loadClerk().catch(() => null);
+if (!Clerk?.user) location.href = '/';
+document.getElementById('logout').onclick = () => Clerk.signOut({ redirectUrl: '/' });
+document.getElementById('account').onclick = () => Clerk.openUserProfile();
 ME = (await api('/api/me')).user;
 document.getElementById('who').textContent = `${ME.name} · ${ME.role}`;
 document.querySelectorAll('[data-o]').forEach(el => { el.hidden = !isOwner(); });

@@ -60,17 +60,82 @@ r.post('/api/payments', h(async (req, res) => {
 // ---------- udhaar & girvi ----------
 r.get('/api/udhaar', h(async (req, res) => res.json(await udhaarList())));
 
+// Girvi: only records brought in by import (giving new girvi needs a money-lending licence).
+async function girviCalc(g, settings, to = todayIST()) {
+  const gs = settings.girvi, paid = Number(g.paid);
+  const end = g.status === 'chalu' ? to : (g.released_on || to);
+  const i = girviInterest({ principal: Number(g.principal), rateBp: g.rate_bp, from: g.date, to: end, method: gs.method, minMonths: gs.min_months, paid });
+  return { ...g, ...i, old: g.status === 'chalu' && i.months > Number(gs.overdue_months || 12) };
+}
+const girviRow = (id, c) => one('SELECT * FROM girvi WHERE id=?' + (c ? ' FOR UPDATE' : ''), [id], c);
+
 r.get('/api/girvi', h(async (req, res) => {
-  const rows = await q('SELECT * FROM girvi ORDER BY status, date');
-  const today = todayIST();
-  res.json(rows.map(g => ({ ...g, ...(g.status === 'chalu' ? girviInterest({ principal: Number(g.principal), rateBp: g.rate_bp, from: g.date, to: today }) : {}) })));
+  const settings = await getSettings(), s = `%${req.query.q || ''}%`;
+  const st = ['chalu', 'chhuda', 'neelam'].includes(req.query.status) ? req.query.status : null;
+  const rows = await q(`SELECT * FROM girvi WHERE (? IS NULL OR status=?) AND (old_no LIKE ? OR name LIKE ? OR mobile LIKE ? OR item LIKE ?) ORDER BY status, date LIMIT 1000`, [st, st, s, s, s, s]);
+  res.json(await Promise.all(rows.map(g => girviCalc(g, settings))));
 }));
-r.post('/api/girvi/:id/status', owner, h(async (req, res) => {
-  const { status } = req.body;
-  if (!['chhuda', 'neelam'].includes(status)) throw bad('Status galat hai');
-  const r = await q(`UPDATE girvi SET status=?, released_on=? WHERE id=? AND status='chalu'`, [status, todayIST(), req.params.id]);
-  if (!r.affectedRows) throw bad('Girvi chalu nahi hai');
-  await audit(req.user.id, 'girvi_' + status, 'girvi', req.params.id, req.body);
+r.get('/api/girvi/:id', h(async (req, res) => {
+  const g = await girviRow(req.params.id);
+  if (!g) throw bad('Girvi nahi mili', 404);
+  const settings = await getSettings();
+  res.json({ girvi: await girviCalc(g, settings), payments: await q('SELECT gp.*, u.name user FROM girvi_payments gp JOIN users u ON u.id=gp.user_id WHERE girvi_id=? ORDER BY id', [g.id]), settings });
+}));
+
+// Money taken on a girvi also goes into payments, so day book / cash book show it.
+async function girviMoney(c, g, user, kind, mode, amount, note) {
+  let paymentId = null;
+  if (kind !== 'maafi' && amount > 0) {
+    if (!MODES_IN.includes(mode)) throw bad('Mode galat hai');
+    const p = await q('INSERT INTO payments (date, party_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?)',
+      [todayIST(), g.party_id, 'in', mode, amount, `Girvi ${g.old_no} ${kind}${note ? ' · ' + note : ''}`, user.id], c);
+    paymentId = p.insertId;
+  }
+  await q('INSERT INTO girvi_payments (girvi_id, date, kind, mode, amount, note, payment_id, user_id) VALUES (?,?,?,?,?,?,?,?)',
+    [g.id, todayIST(), kind, kind === 'maafi' ? '' : mode, amount, note, paymentId, user.id], c);
+  await q('UPDATE girvi SET paid=paid+? WHERE id=?', [amount, g.id], c);
+}
+
+r.post('/api/girvi/:id/payment', h(async (req, res) => {
+  const amount = toPaise(req.body.amount), note = String(req.body.note || '').slice(0, 200);
+  if (!(amount > 0)) throw bad('Amount sahi bharo');
+  const settings = await getSettings();
+  await tx(async c => {
+    const g = await girviRow(req.params.id, c);
+    if (!g || g.status !== 'chalu') throw bad('Girvi chalu nahi hai');
+    const { due } = await girviCalc(g, settings);
+    if (amount >= due) throw bad('Itne mein poori girvi chhoot jaati hai. "Chhudao" se karo.');
+    await girviMoney(c, g, req.user, 'jama', req.body.mode, amount, note);
+    await audit(req.user.id, 'girvi_jama', 'girvi', g.old_no, { amount, mode: req.body.mode }, c);
+  });
+  res.json({ ok: true });
+}));
+
+// Release: received + owner's waiver must equal the full due today.
+r.post('/api/girvi/:id/release', h(async (req, res) => {
+  const amount = toPaise(req.body.amount), waive = toPaise(req.body.waive), note = String(req.body.note || '').slice(0, 200);
+  if (amount < 0 || waive < 0) throw bad('Amount galat hai');
+  if (waive && req.user.role !== 'owner') throw bad('Byaaj maafi sirf owner de sakta hai', 403);
+  const settings = await getSettings();
+  await tx(async c => {
+    const g = await girviRow(req.params.id, c);
+    if (!g || g.status !== 'chalu') throw bad('Girvi chalu nahi hai');
+    const { due } = await girviCalc(g, settings);
+    if (amount + waive !== due) throw bad(`Aaj kul ₹${(due / 100).toFixed(2)} banta hai. Mila + maafi = itna hona chahiye.`);
+    if (amount) await girviMoney(c, g, req.user, 'chhudana', req.body.mode, amount, note);
+    if (waive) await girviMoney(c, g, req.user, 'maafi', '', waive, note || 'Byaaj maafi');
+    await q(`UPDATE girvi SET status='chhuda', released_on=? WHERE id=?`, [todayIST(), g.id], c);
+    await audit(req.user.id, 'girvi_chhuda', 'girvi', g.old_no, { amount, waive, due }, c);
+  });
+  res.json({ ok: true });
+}));
+
+r.post('/api/girvi/:id/neelam', owner, h(async (req, res) => {
+  const note = String(req.body.note || '').trim();
+  if (!note) throw bad('Neelami ka note likho (kab, kisko, kitne mein)');
+  const r2 = await q(`UPDATE girvi SET status='neelam', released_on=?, note=CONCAT(note, ?) WHERE id=? AND status='chalu'`, [todayIST(), ` | Neelam: ${note}`.slice(0, 250), req.params.id]);
+  if (!r2.affectedRows) throw bad('Girvi chalu nahi hai');
+  await audit(req.user.id, 'girvi_neelam', 'girvi', req.params.id, { note });
   res.json({ ok: true });
 }));
 

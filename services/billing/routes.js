@@ -15,7 +15,7 @@ function prepareInput(body, rates, settings, user) {
     const board = rates[l.metal]?.[l.purity];
     const rate = ownerRate && l.rate ? toPaise(l.rate) : board;
     if (!rate) throw bad(`${l.metal} ${l.purity} ka aaj ka rate board par nahi hai`);
-    return { ...l, rate };
+    return { ...l, rate, hsn: settings.gst[l.metal === 'silver' ? 'hsn_silver' : 'hsn_gold'] };
   });
   const oldLines = (body.oldLines || []).map(o => {
     const board = o.metal === 'silver' ? rates.silver['999'] : rates.gold['24K'];
@@ -182,6 +182,23 @@ r.post('/api/purchases', h(async (req, res) => {
     return { id: r.insertId, number };
   });
   res.json(out);
+}));
+r.post('/api/purchases/:id/cancel', owner, h(async (req, res) => {
+  const reason = String(req.body.reason || '').trim();
+  if (!reason) throw bad('Cancel karne ka kaaran likho');
+  await tx(async c => {
+    const p = await one('SELECT * FROM purchases WHERE id=? FOR UPDATE', [req.params.id], c);
+    if (!p || p.status !== 'active') throw bad('Ye voucher cancel nahi ho sakta');
+    if (String(p.date).slice(0, 10) !== todayIST()) throw bad('Sirf aaj ka voucher cancel hota hai');
+    const data = typeof p.data === 'string' ? JSON.parse(p.data) : p.data;
+    const paid = data.payments.reduce((s, x) => s + x.amount, 0);
+    await q(`UPDATE purchases SET status='cancelled' WHERE id=?`, [p.id], c);
+    await q('UPDATE payments SET cancelled=1 WHERE purchase_id=?', [p.id], c);
+    if (p.party_id) await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, debit, credit, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
+      [todayIST(), p.party_id, 'cancel', p.number, p.total, paid, 'Voucher cancel: ' + reason, req.user.id], c);
+    await audit(req.user.id, 'purchase_cancel', 'purchase', p.number, { reason }, c);
+  });
+  res.json({ ok: true });
 }));
 r.get('/api/purchases', h(async (req, res) => {
   const { from = '2000-01-01', to = '2999-12-31' } = req.query;

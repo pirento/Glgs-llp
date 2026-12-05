@@ -11,11 +11,11 @@ const run = headers => {
 
 test('service only trusts the gateway secret', () => {
   process.env.INTERNAL_SECRET = 'x'.repeat(32);
-  const user = encodeUser({ id: 1, name: 'A', username: 'a', role: 'staff' });
+  const user = encodeUser({ id: 1, name: 'A', email: 'a@x.in', role: 'staff' });
   assert.equal(run({ [USER_HEADER]: user }).status, 401);
   assert.equal(run({ [USER_HEADER]: user, [SECRET_HEADER]: 'y'.repeat(32) }).status, 401);
   assert.equal(run({ [USER_HEADER]: 'garbage', [SECRET_HEADER]: 'x'.repeat(32) }).status, 401);
-  const fake = encodeUser({ id: 1, name: 'A', username: 'a', role: 'admin' });
+  const fake = encodeUser({ id: 1, name: 'A', email: 'a@x.in', role: 'admin' });
   assert.equal(run({ [USER_HEADER]: fake, [SECRET_HEADER]: 'x'.repeat(32) }).status, 401);
   const ok = run({ [USER_HEADER]: user, [SECRET_HEADER]: 'x'.repeat(32) });
   assert.equal(ok.next, true);

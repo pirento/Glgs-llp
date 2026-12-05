@@ -126,12 +126,12 @@ const REPORTS = {
     return { title: 'Staff-wise sale', sections: [{ columns: ['Staff', 'Bills', 'Total'], rows: rows.map(r => [r.name, r.n, M(r.total)]) }] };
   },
 
-  async girvi({ girviInterest, todayIST }) {
-    const rows = await q(`SELECT * FROM girvi ORDER BY status, date`);
-    return { title: 'Girvi (purana record)', sections: [{ columns: ['No', 'Naam', 'Mobile', 'Date', 'Saamaan', 'Metal', 'Net wt', 'Mool', 'Byaaj %/mahina', 'Mahine', 'Byaaj', 'Jama', 'Status'],
+  async girvi({ girviInterest, todayIST, settings }) {
+    const rows = await q(`SELECT * FROM girvi ORDER BY status, date`), gs = settings.girvi;
+    return { title: 'Girvi (purana record)', sections: [{ columns: ['No', 'Naam', 'Mobile', 'Date', 'Saamaan', 'Metal', 'Net wt', 'Mool', 'Byaaj %/mahina', 'Mahine', 'Byaaj', 'Jama', 'Aaj baaki', 'Status'],
       rows: rows.map(g => {
-        const i = g.status === 'chalu' ? girviInterest({ principal: Number(g.principal), rateBp: g.rate_bp, from: g.date, to: todayIST() }) : { months: '', interest: 0 };
-        return [g.old_no, g.name, g.mobile, g.date, g.item, g.metal, fmtWt(g.net_mg), M(g.principal), (g.rate_bp / 100).toFixed(2), i.months, M(i.interest), M(g.paid), g.status];
+        const i = g.status === 'chalu' ? girviInterest({ principal: Number(g.principal), rateBp: g.rate_bp, from: g.date, to: todayIST(), method: gs.method, minMonths: gs.min_months, paid: Number(g.paid) }) : { months: '', interest: 0, due: 0 };
+        return [g.old_no, g.name, g.mobile, g.date, g.item, g.metal, fmtWt(g.net_mg), M(g.principal), (g.rate_bp / 100).toFixed(2), i.months, M(i.interest), M(g.paid), M(i.due), g.status];
       }) }] };
   },
 };

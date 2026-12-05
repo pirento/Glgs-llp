@@ -28,13 +28,22 @@ export async function tx(fn) {
 export async function migrate(tries = 30) {
   const sql = fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
   for (let i = 1; ; i++) {
-    try { await pool.query(sql); return; }
+    try { await pool.query(sql); await upgradeUsers(); return; }
     catch (e) {
       if (i >= tries || !['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'PROTOCOL_CONNECTION_LOST'].includes(e.code)) throw e;
       console.log(`Database abhi tayyar nahi (${e.code}), ${i}/${tries} — 2 second baad phir koshish`);
       await new Promise(r => setTimeout(r, 2000));
     }
   }
+}
+
+// Databases made before Clerk login had username/password users: add email + clerk_id.
+async function upgradeUsers() {
+  const cols = (await q(`SELECT column_name c FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='users'`)).map(r => r.c.toLowerCase());
+  if (cols.includes('email')) return;
+  await q(`ALTER TABLE users ADD COLUMN email VARCHAR(190) NULL UNIQUE, ADD COLUMN clerk_id VARCHAR(64) NULL UNIQUE,
+    MODIFY username VARCHAR(60) NULL, MODIFY pass_hash VARCHAR(255) NULL`);
+  console.log('users table: email/clerk_id jode. Purane users ko owner Users page se email ke saath dobara jode.');
 }
 
 export const audit = (userId, action, entity, entityId, detail, conn) =>
@@ -51,13 +60,28 @@ export async function nextNumber(conn, prefix, fy) {
 }
 
 export const DEFAULT_SETTINGS = {
-  shop: { name: 'GLGS LLP', tagline: 'Gold & Silver Jewellers', address: '', phone: '', gstin: '', state_code: '09', logo: '' },
+  shop: { name: 'GLGS JEWELLERS LLP', tagline: 'Gold & Silver Jewellers', address: '', phone: '', email: 'glgs.jewellers.llp@gmail.com',
+    gstin: '', pan: '', llpin: '', state_name: 'Uttar Pradesh', state_code: '09', logo: '/logo.png' },
   bank: { account_name: '', bank: '', account_no: '', ifsc: '', branch: '' },
   upi: { id: '', payee: '', qr: true },
-  gst: { rate_bp: 300, hsn_gold: '7113', hsn_silver: '7113' },
+  gst: { rate_bp: 300, hsn_gold: '711319', hsn_silver: '711311' },
   oldgold: { default_cut_type: 'pct', default_cut: '2', default_test: 'XRF' },
   bill: { invoice_prefix: 'SS', quotation_prefix: 'QT', purchase_prefix: 'PV', quotation_valid_days: 3,
-    terms: 'Goods once sold will not be taken back. Subject to local jurisdiction.', format: 'a4' },
+    format: 'a4',
+    declaration: 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.',
+    terms: [
+      'Har gehna BIS hallmark (HUID) ke saath hai. HUID bill par likha hai.',
+      'Bill ke saath hi gehna exchange / wapsi hoga. Toota ya badla hua gehna, stone ka nuksaan, ya polish ka ghisna is mein nahi aata.',
+      'Exchange par us din ka rate lagega. Making, stone aur hallmark charge wapas nahi hote. GST niyam ke hisaab se.',
+      'Purane gold ki value testing (XRF / kasauti) ke baad net weight aur purity par, wastage/cut kaat kar.',
+      'Saare vivad sirf apne zile ke nyayalay mein.',
+    ].join('\n'),
+    assurance: [
+      'Shuddhta (purity) ki guarantee: bill par likhi karat ke hisaab se.',
+      'HUID number BIS Care app mein daal kar gehne ki jaanch khud kar sakte hain.',
+      'Weight bill par 0.001 gram tak likha hai; gehna lete waqt saamne taula gaya.',
+    ].join('\n') },
+  girvi: { method: 'month', min_months: 1, overdue_months: 12 },
   udhaar: { due_days: 30, reminder: 'Namaste {name} ji, aapka ₹{amount} baaki hai. — GLGS LLP' },
   rules: { cash_limit: 20000000, pan_limit: 20000000, staff_discount_limit: 100000 },
 };

@@ -1,6 +1,6 @@
-# GLGS LLP — Jewellery billing aur hisaab
+# GLGS JEWELLERS LLP — Jewellery billing aur hisaab
 
-Dukaan ka apna software: gold aur chandi ka GST bill, quotation, purana gold (exchange aur kharid), ek bill mein cash + UPI + udhaar, bill par UPI QR aur bank details, udhaar khata, purane udhaar/girvi ka import, reports aur AI munim.
+Dukaan ka apna software: gold aur chandi ka GST bill, quotation, purana gold (exchange aur kharid), ek bill mein cash + UPI + udhaar, bill par UPI QR aur bank details, udhaar khata, girvi (byaaj, jama, chhudana), purane udhaar/girvi ka import, reports aur AI munim. Login Clerk se, 2FA zaroori.
 
 **Stack:** Node.js 18+ · Express · MySQL / MariaDB · bina build ka plain HTML/JS frontend · microservices.
 
@@ -15,7 +15,7 @@ shared/                  sab services ka common code
   http.js                errors, roles, chhote helpers
   service.js             service chalane ka dhancha + gateway ka bharosa (INTERNAL_SECRET)
 services/
-  gateway/   :3000       home page, login, session, users, aur /api ko sahi service tak bhejna
+  gateway/   :3000       home page, Clerk login check (2FA), users, aur /api ko sahi service tak bhejna
   settings/  :3001       /api/settings, /api/rates
   billing/   :3002       /api/bills (invoice, quotation, cancel, convert), /api/purchases
   khata/     :3003       /api/parties, /api/payments, /api/udhaar, /api/girvi, /api/import
@@ -27,7 +27,7 @@ Dockerfile, docker-compose.yml
 
 Har service ka apna `routes.js` (API) aur `index.js` (alag chalane ke liye) hai. Kaun sa path kis service ka hai, ye ek hi jagah likha hai: `services/gateway/index.js` → `SERVICES`.
 
-**Login kaise jaata hai:** sirf gateway cookie dekhta hai. Wo user ki jaankari `x-glgs-user` header mein, `INTERNAL_SECRET` ke saath, service ko bhejta hai. Service bina sahi secret ke koi request nahi maanti, aur bahar se aaye in headers ko gateway overwrite kar deta hai.
+**Login kaise jaata hai:** browser Clerk ka chhota token `Authorization` header mein bhejta hai; sirf gateway use jaanchta hai (Clerk ki public key se, 2FA claim ke saath). Wo user ki jaankari `x-glgs-user` header mein, `INTERNAL_SECRET` ke saath, service ko bhejta hai. Service bina sahi secret ke koi request nahi maanti, aur bahar se aaye in headers ko gateway overwrite kar deta hai.
 
 **Database:** saari services ek hi MySQL database share karti hain. Isse bill + udhaar ek hi transaction mein save hote hain aur hisaab kabhi aadha nahi rehta.
 
@@ -52,13 +52,21 @@ docker compose up -d --build   # MariaDB + gateway + 5 services, http://localhos
 Bina Docker: `.env` mein `INTERNAL_SECRET` daalo, phir `npm run start:settings`, `start:billing`, `start:khata`, `start:reports`, `start:ai` aur `npm run start:gateway`.
 Koi service band ho to gateway "… service abhi band hai" bata deta hai; baaki app chalti rehti hai.
 
-Pehli baar home page par **owner account** banega. Uske baad sabka login wahin se.
+## Login (Clerk + 2FA)
+
+1. `.env` mein `CLERK_PUBLISHABLE_KEY` (Clerk dashboard → API keys) aur `ADMIN_EMAIL=glgs.jewellers.llp@gmail.com`.
+2. Owner home page par isi email se login kare: email par code aayega, phir authenticator app (Google/Microsoft Authenticator) lagana zaroori hai. Pehle login par ye email apne aap **owner** ban jata hai.
+3. Staff/CA: owner **Users** page par email + role jodta hai. Clerk mein sign-up band (restricted) hai, isliye us email ko invite bhi chahiye: `.env` mein `CLERK_SECRET_KEY` ho to invite apne aap jata hai, warna Clerk dashboard → Users → Invite.
+4. Session token mein ye claims chahiye (Clerk → Sessions → Customize session token): `email`, `name`, `two_factor` (`{{user.two_factor_enabled}}`). Bina 2FA ke koi andar nahi ja sakta.
+5. Live (production) ke liye Clerk mein production instance aur apna domain banao, aur nayi `pk_live_…` key daalo.
+
+Purana database (username/password wala) apne aap email column ke saath upgrade hota hai; purane users ko Users page se email ke saath dobara jodo.
 
 ## Hostinger par lagana
 
 1. hPanel → Databases → MySQL: database aur user banao.
 2. hPanel → Node.js app (Business ya Cloud plan): ye folder upload karo (ya Git se), entry file `services/gateway/index.js` (`MODE=all`).
-3. Environment variables: `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, `COOKIE_SECURE=1`, aur AI ke liye `ANTHROPIC_API_KEY` (khaali chhodo to AI band rahega).
+3. Environment variables: `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, `CLERK_PUBLISHABLE_KEY`, `ADMIN_EMAIL`, (optional `CLERK_SECRET_KEY`, `APP_URL`), aur AI ke liye `ANTHROPIC_API_KEY` (khaali chhodo to AI band rahega).
 4. `npm install` chalao, app start karo. SSL (HTTPS) hPanel se on karo.
 5. Backup: hPanel ka automatic backup + roz ka database export (Google Drive par bhi rakho).
 
@@ -66,12 +74,16 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 
 **Roles:** owner (sab kuch), staff (bill, quotation, payment, voucher; rate board ka hi rate, discount limit tak), CA (sirf dekhna aur report).
 
-**Hisaab ke niyam** plan ke hisaab se: taxable = metal + wastage + making + stone + hallmark − discount; 3% GST (same state CGST+SGST, doosra state IGST); total nearest rupee; purana gold = net × purity × 24K rate × (1 − cut%) ya (net − gram cut) × purity. Doc ke saare examples `test/calc.test.js` mein check hote hain.
+**Bill aur print:** invoice A4 ke ek page par (logo, GSTIN/PAN/LLPIN, HUID, invoice summary + settlement, UPI QR, bank), dusre page par terms aur assurance (Settings → Bill format se badlo). Screen par rang, print black & white printer ke liye saaf (fill nahi, logo grey). 80mm thermal bhi.
+
+**Hisaab ke niyam:** naye gehne par wastage nahi: taxable = metal + making + stone + hallmark − discount; 3% GST (same state CGST+SGST, doosra state IGST); total nearest rupee; purana gold = net × purity × 24K rate × (1 − wastage/cut%) ya (net − gram cut) × purity. HSN default gold 711319, chandi 711311 (Settings → GST).
+
+**Girvi:** sirf import kiya purana record. Byaaj ka tareeka Settings → Girvi: har shuru hua mahina / din ke hisaab / saal baad byaaj mool mein. Jama (byaaj ya thoda mool), chhudana (mila + owner ki maafi = aaj ka kul), neelam (owner, note ke saath). Har rupaya day book / cash book mein bhi. Doc ke saare examples `test/calc.test.js` mein check hote hain.
 
 ## Abhi kya nahi hai (plan ka phase 2/3 ya baad mein)
 
-- Login Clerk ki jagah apna hai (scrypt password, 30 min idle / 12 ghante session, 5 galat koshish par 15 min lock). Clerk ki keys aur domain milne par badla ja sakta hai. 2FA abhi nahi hai.
+- Report / reminder email apne aap bhejna (SMTP) abhi nahi hai.
 - Credit note, stock/HUID/barcode, karigar, approval, e-invoice IRN, payment gateway, WhatsApp, offline mode.
 - Import sirf CSV leta hai (Excel se "Save as CSV").
-- Girvi byaaj sirf saada (har shuru hua mahina). Naya girvi dena jaan-boojh kar nahi hai.
+- Naya girvi dena jaan-boojh kar nahi hai (licence chahiye).
 - Cash limit aur PAN wale Income Tax niyam CA se confirm karke Settings → Niyam mein set karo.

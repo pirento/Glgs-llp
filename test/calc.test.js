@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg } from '../src/calc.js';
+import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg } from '../shared/calc.js';
 
 test('plan doc example: 22K haar = 1,10,262', () => {
   const b = computeBill({ lines: [{ metal: 'gold', purity: '22K', gross: '10.000', rate: 1000000, wastage: '2', making: '500', makingType: 'per_g', hallmark: '50' }] });

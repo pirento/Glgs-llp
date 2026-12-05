@@ -1,5 +1,5 @@
-import { q } from './db.js';
-import { fmtMoney, fmtWt } from './calc.js';
+import { q } from '../../shared/db.js';
+import { fmtMoney, fmtWt } from '../../shared/calc.js';
 
 // Every report = { title, sections: [{ title, columns, rows, total? }] }. Money cells are pre-formatted strings.
 const M = p => fmtMoney(Number(p || 0));

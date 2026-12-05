@@ -2,40 +2,67 @@
 
 Dukaan ka apna software: gold aur chandi ka GST bill, quotation, purana gold (exchange aur kharid), ek bill mein cash + UPI + udhaar, bill par UPI QR aur bank details, udhaar khata, purane udhaar/girvi ka import, reports aur AI munim.
 
-**Stack:** Node.js 18+ · Express · MySQL / MariaDB · bina build ka plain HTML/JS frontend.
+**Stack:** Node.js 18+ · Express · MySQL / MariaDB · bina build ka plain HTML/JS frontend · microservices.
 
-## Chalane ka tareeka (local)
+## Structure
+
+```
+shared/                  sab services ka common code
+  calc.js                hisaab engine (paise + milligram, browser mein bhi chalta hai)
+  db.js                  MySQL pool, transactions, migrate (retry ke saath), settings, rate board
+  schema.sql             saari tables
+  khata.js               party / udhaar logic (billing, khata, reports, AI chaaron use karte hain)
+  http.js                errors, roles, chhote helpers
+  service.js             service chalane ka dhancha + gateway ka bharosa (INTERNAL_SECRET)
+services/
+  gateway/   :3000       home page, login, session, users, aur /api ko sahi service tak bhejna
+  settings/  :3001       /api/settings, /api/rates
+  billing/   :3002       /api/bills (invoice, quotation, cancel, convert), /api/purchases
+  khata/     :3003       /api/parties, /api/payments, /api/udhaar, /api/girvi, /api/import
+  reports/   :3004       /api/dashboard, /api/reports, /api/audit
+  ai/        :3005       /api/ai (AI munim)
+test/                    engine aur gateway-bharosa ke test
+Dockerfile, docker-compose.yml
+```
+
+Har service ka apna `routes.js` (API) aur `index.js` (alag chalane ke liye) hai. Kaun sa path kis service ka hai, ye ek hi jagah likha hai: `services/gateway/index.js` → `SERVICES`.
+
+**Login kaise jaata hai:** sirf gateway cookie dekhta hai. Wo user ki jaankari `x-glgs-user` header mein, `INTERNAL_SECRET` ke saath, service ko bhejta hai. Service bina sahi secret ke koi request nahi maanti, aur bahar se aaye in headers ko gateway overwrite kar deta hai.
+
+**Database:** saari services ek hi MySQL database share karti hain. Isse bill + udhaar ek hi transaction mein save hote hain aur hisaab kabhi aadha nahi rehta.
+
+## Chalane ke do tareeke
+
+**1. Ek process (default, Hostinger Business/Cloud ke liye)** — saari services gateway ke andar chalti hain, structure wahi rehta hai:
 
 ```bash
 npm install
 cp .env.example .env        # DB_USER, DB_PASS, DB_NAME bharo
-# MySQL mein database banao:  CREATE DATABASE glgs;
-npm start                   # tables apne aap ban jaati hain (schema.sql)
-npm test                    # calculation engine ke test
+npm start                   # http://localhost:3000, tables apne aap banti hain
+npm test
 ```
 
-`http://localhost:3000` kholo. Pehli baar home page par **owner account** banega. Uske baad sabka login wahin se.
+**2. Alag-alag services (VPS / Docker)** — har service apna process:
+
+```bash
+cp .env.example .env        # DB_PASS, INTERNAL_SECRET, MYSQL_ROOT_PASSWORD bharo
+docker compose up -d --build   # MariaDB + gateway + 5 services, http://localhost:3000
+```
+
+Bina Docker: `.env` mein `INTERNAL_SECRET` daalo, phir `npm run start:settings`, `start:billing`, `start:khata`, `start:reports`, `start:ai` aur `npm run start:gateway`.
+Koi service band ho to gateway "… service abhi band hai" bata deta hai; baaki app chalti rehti hai.
+
+Pehli baar home page par **owner account** banega. Uske baad sabka login wahin se.
 
 ## Hostinger par lagana
 
 1. hPanel → Databases → MySQL: database aur user banao.
-2. hPanel → Node.js app (Business ya Cloud plan): ye folder upload karo (ya Git se), entry file `server.js`.
+2. hPanel → Node.js app (Business ya Cloud plan): ye folder upload karo (ya Git se), entry file `services/gateway/index.js` (`MODE=all`).
 3. Environment variables: `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, `COOKIE_SECURE=1`, aur AI ke liye `ANTHROPIC_API_KEY` (khaali chhodo to AI band rahega).
 4. `npm install` chalao, app start karo. SSL (HTTPS) hPanel se on karo.
 5. Backup: hPanel ka automatic backup + roz ka database export (Google Drive par bhi rakho).
 
-## Kya-kya hai
-
-| Hissa | Kahan |
-|---|---|
-| Home page: bada hero + login / pehla owner setup | `public/index.html` |
-| Dashboard, rate board, bill, quotation, purchase voucher, party khata, udhaar, girvi, reports, import, settings, users, audit, AI munim | `public/app.js` |
-| Calculation engine (paise aur milligram mein, koi float nahi) | `src/calc.js` |
-| API, roles, niyam (₹2 lakh cash, PAN, staff discount, sirf cancel) | `server.js` |
-| Reports (day book, cash book, sale, purana gold, udhaar, GST/HSN, quotation, cancel, staff, girvi) — Excel (CSV) aur PDF (print) | `src/reports.js` |
-| Udhaar / girvi bulk import, jaanch, preview, batch undo | `src/importer.js` |
-| AI munim (Claude Haiku 5.5): Hinglish se draft, sawaal ka jawab code se | `src/ai.js` |
-| Database tables | `schema.sql` |
+Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared hosting par ek hi Node app chalta hai).
 
 **Roles:** owner (sab kuch), staff (bill, quotation, payment, voucher; rate board ka hi rate, discount limit tak), CA (sirf dekhna aur report).
 

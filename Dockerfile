@@ -1,0 +1,9 @@
+# One image for every service; docker-compose picks the service with the command.
+FROM node:22-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY shared ./shared
+COPY services ./services
+USER node
+CMD ["node", "services/gateway/index.js"]

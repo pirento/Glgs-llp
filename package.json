@@ -2,10 +2,16 @@
   "name": "glgs-llp",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "services/gateway/index.js",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "start": "node server.js"
+    "start": "node services/gateway/index.js",
+    "start:gateway": "MODE=gateway node services/gateway/index.js",
+    "start:settings": "node services/settings/index.js",
+    "start:billing": "node services/billing/index.js",
+    "start:khata": "node services/khata/index.js",
+    "start:reports": "node services/reports/index.js",
+    "start:ai": "node services/ai/index.js"
   },
   "repository": {
     "type": "git",

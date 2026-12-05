@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { q, one } from './db.js';
+import { q, one } from '../../shared/db.js';
 
 const IDLE_MIN = 30, MAX_HOURS = 12;           // shop computer is shared: short sessions
 const MAX_FAILS = 5, LOCK_MIN = 15;

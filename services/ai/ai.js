@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { fmtMoney } from './calc.js';
+import { fmtMoney } from '../../shared/calc.js';
 
 // AI munim: Claude only turns Hinglish text into a structured draft.
 // Totals, balances and saving are always done by app code, never by the model.

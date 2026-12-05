@@ -1,5 +1,5 @@
-import { q, one, tx, audit, getSettings } from './db.js';
-import { toPaise, toMg, toBp } from './calc.js';
+import { q, one, tx, audit, getSettings } from '../../shared/db.js';
+import { toPaise, toMg, toBp } from '../../shared/calc.js';
 
 const MAX_ROWS = 2000; // Hostinger: one request must finish in 120 s
 

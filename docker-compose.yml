@@ -1,0 +1,46 @@
+# Microservice mode on a VPS: MySQL + gateway + 5 services.
+# Usage: cp .env.example .env (fill DB_PASS, INTERNAL_SECRET, MYSQL_ROOT_PASSWORD) && docker compose up -d --build
+x-svc: &svc
+  build: .
+  env_file: .env
+  environment: &env
+    DB_HOST: db
+  depends_on:
+    db: { condition: service_healthy }
+  restart: unless-stopped
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASS}
+    volumes: [dbdata:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+  settings: { <<: *svc, command: ["node", "services/settings/index.js"] }
+  billing: { <<: *svc, command: ["node", "services/billing/index.js"] }
+  khata: { <<: *svc, command: ["node", "services/khata/index.js"] }
+  reports: { <<: *svc, command: ["node", "services/reports/index.js"] }
+  ai: { <<: *svc, command: ["node", "services/ai/index.js"] }
+  gateway:
+    <<: *svc
+    command: ["node", "services/gateway/index.js"]
+    environment:
+      <<: *env
+      MODE: gateway
+      SETTINGS_URL: http://settings:3001
+      BILLING_URL: http://billing:3002
+      KHATA_URL: http://khata:3003
+      REPORTS_URL: http://reports:3004
+      AI_URL: http://ai:3005
+    depends_on: [settings, billing, khata, reports, ai]
+    ports: ["3000:3000"]
+
+volumes:
+  dbdata:

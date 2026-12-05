@@ -24,8 +24,17 @@ export async function tx(fn) {
   finally { c.release(); }
 }
 
-export async function migrate() {
-  await pool.query(fs.readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+// Creates missing tables. Retries while the database is still starting (docker / server reboot).
+export async function migrate(tries = 30) {
+  const sql = fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
+  for (let i = 1; ; i++) {
+    try { await pool.query(sql); return; }
+    catch (e) {
+      if (i >= tries || !['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'PROTOCOL_CONNECTION_LOST'].includes(e.code)) throw e;
+      console.log(`Database abhi tayyar nahi (${e.code}), ${i}/${tries} — 2 second baad phir koshish`);
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
 }
 
 export const audit = (userId, action, entity, entityId, detail, conn) =>
@@ -58,4 +67,11 @@ export async function getSettings() {
   const s = structuredClone(DEFAULT_SETTINGS);
   for (const r of rows) if (s[r.k]) Object.assign(s[r.k], JSON.parse(r.v));
   return s;
+}
+
+// Today's rate board as { gold: { '22K': paise }, silver: { '925': paise } }.
+export async function rateMap() {
+  const m = { gold: {}, silver: {} };
+  for (const r of await q('SELECT * FROM rates')) m[r.metal][r.purity] = Number(r.paise_per_g);
+  return m;
 }

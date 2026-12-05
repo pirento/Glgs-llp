@@ -944,6 +944,10 @@ async function aiView() {
     <div class="chat" id="chat"></div>
     <form id="af" class="row" style="margin-top:12px"><div><label for="at" class="sr">Likho</label><input id="at" name="text" required autocomplete="off" placeholder="Yahan likho…"></div><button class="btn primary" style="flex:0 0 auto">Bhejo</button></form></div>`;
   const chat = document.getElementById('chat');
+  const { enabled } = await api('/api/ai');
+  if (!enabled) main.querySelector('.card').insertAdjacentHTML('afterbegin', `<div class="banner" role="status"><div>AI munim abhi band hai: server par Claude ki API key nahi lagi.
+    ${isOwner() ? 'Chalu karne ke liye: platform.claude.com par account → API keys → nayi key → server ki .env mein <code>ANTHROPIC_API_KEY=</code> ke aage daalo → app restart.' : 'Owner se chalu karwao.'}
+    Tab tak baaki sab (bill, khata, girvi) normal chalta hai.</div></div>`);
   const say = (html, who) => { const d = document.createElement('div'); d.className = 'bubble ' + who; d.innerHTML = html; chat.append(d); return d; };
   document.getElementById('af').onsubmit = async e => {
     e.preventDefault(); const text = e.target.text.value; e.target.reset(); say(esc(text), 'me');

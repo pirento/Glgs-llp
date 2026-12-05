@@ -3,7 +3,7 @@ import express from 'express';
 import { q, one, getSettings } from '../../shared/db.js';
 import { girviInterest, karigarBalance, toPaise } from '../../shared/calc.js';
 import { h, bad, owner, todayIST, addDays, MODES_IN } from '../../shared/http.js';
-import { udhaarList } from '../../shared/khata.js';
+import { udhaarList, advanceState } from '../../shared/khata.js';
 import { runReport, toCsv, REPORT_LIST } from './reports.js';
 
 const r = express.Router();
@@ -25,8 +25,18 @@ r.get('/api/dashboard', h(async (req, res) => {
     const i = girviInterest({ principal: Number(g.principal), rateBp: g.rate_bp, from: g.date, to: d, method: gs.method, minMonths: gs.min_months, paid: Number(g.paid) });
     girvi.n++; girvi.principal += Number(g.principal); girvi.interest += i.due - Number(g.principal); if (i.months > Number(gs.overdue_months || 12)) girvi.old++;
   }
+  // Open advances: money still to be used in bills, and rate-fixed grams left (gold / chandi).
+  const advance = { n: 0, parties: 0, left: 0, gold_mg: 0, silver_mg: 0, expired: 0 }, who = new Set();
+  for (const { id } of await q('SELECT id FROM advances WHERE refund_date IS NULL')) {
+    const a = await advanceState(id);
+    if (a.status !== 'chalu') continue;
+    advance.n++; who.add(a.party_id); advance.left += a.left;
+    if (a.metal) advance[a.metal === 'silver' ? 'silver_mg' : 'gold_mg'] += a.left_mg;
+    if (a.left_mg && a.valid_till && String(a.valid_till).slice(0, 10) < d) advance.expired++;
+  }
+  advance.parties = who.size;
   res.json({
-    date: d, sale, modes, old, girvi,
+    date: d, sale, modes, old, girvi, advance,
     udhaarTotal: ud.reduce((s, u) => s + u.balance, 0),
     overdue: ud.filter(u => u.overdue).length,
     topUdhaar: ud.sort((a, b) => (b.overdue - a.overdue) || (b.balance - a.balance)).slice(0, 5),

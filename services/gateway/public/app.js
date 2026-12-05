@@ -116,6 +116,8 @@ async function route() {
 }
 
 // ---------------- dashboard ----------------
+// Short rupees for chart labels: ₹4.67L, ₹38.1K, ₹950.
+const shortRs = p => { const v = Number(p || 0) / 100; if (!v) return ''; if (v >= 1e5) return '₹' + +(v / 1e5).toFixed(2) + 'L'; if (v >= 1e3) return '₹' + +(v / 1e3).toFixed(1) + 'K'; return '₹' + Math.round(v); };
 async function dashboard() {
   const d = await api('/api/dashboard');
   const modeIn = m => d.modes.filter(x => x.mode === m && x.direction === 'in').reduce((s, x) => s + Number(x.amt), 0);
@@ -126,35 +128,47 @@ async function dashboard() {
   const days = Array.from({ length: 7 }, (_, i) => new Date(new Date(d.date).getTime() - (6 - i) * 864e5).toISOString().slice(0, 10));
   const week = days.map(x => ({ date: x, ...(d.week.find(w => w.date === x) || { n: 0, total: 0 }) }));
   const max = Math.max(1, ...week.map(w => Number(w.total)));
-  const wd = x => new Date(x + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' });
+  const weekTotal = week.reduce((s, w) => s + Number(w.total), 0), weekBills = week.reduce((s, w) => s + Number(w.n), 0);
+  const wd = x => new Date(x + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' });
   const order = r => (r.metal === 'gold' ? 0 : 10) + [...GOLD_PURITIES, ...SILVER_PURITIES].indexOf(r.purity);
-  main.innerHTML = `<div class="top"><div><p class="muted" style="margin:0">${hello}, ${esc(ME.name)} · ${new Date(d.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+  const lastRate = d.rates.map(r => String(r.updated_at)).sort().pop();
+  const otherIn = modeIn('upi') + modeIn('card') + modeIn('bank') + modeIn('cheque'), a = d.advance;
+  const stat = (label, value, small, cls = '') => `<div class="dstat ${cls}"><span>${label}</span><b>${value}</b><small>${small}</small></div>`;
+  main.innerHTML = `<div class="dash">
+    <div class="top"><div><p class="muted" style="margin:0">${hello}, ${esc(ME.name)} · ${new Date(d.date).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
       <h1>Aaj ka hisaab</h1></div><div class="toolbar">${canWrite() ? '<a class="btn primary" href="#/new/invoice">+ Naya bill</a><a class="btn" href="#/new/quotation">Quotation</a><a class="btn" href="#/new/purchase">Purana gold kharid</a>' : ''}</div></div>
     ${stale ? `<div class="banner">Aaj ka rate abhi update nahi hua. ${isOwner() ? '<a class="btn small primary" href="#/rates">Rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</div>` : ''}
-    <div class="grid g4" style="margin-bottom:16px">
-      <div class="kpi dark"><span>Aaj ki sale · ${d.sale.n} bill</span><b>₹${M(d.sale.total)}</b>${Number(d.sale.udhaar) ? `<small>Udhaar mein gaya ₹${M(d.sale.udhaar)}</small>` : '<small>&nbsp;</small>'}</div>
-      <div class="kpi"><span>Cash aaya</span><b>₹${M(modeIn('cash'))}</b><small>UPI/card/bank ₹${M(modeIn('upi') + modeIn('card') + modeIn('bank') + modeIn('cheque'))}</small></div>
-      <div class="kpi"><span>Purana gold/chandi aaya</span><b>${W(d.old.gold_mg)} g</b><small>fine gold · chandi ${W(d.old.silver_mg)} g · ₹${M(d.old.total)}</small></div>
-      <div class="kpi"><span>Kul udhaar baaki</span><b>₹${M(d.udhaarTotal)}</b><small>${d.overdue ? `<span class="tag bad">${d.overdue} overdue</span>` : 'Koi overdue nahi'}</small></div>
+    <div class="dstats">
+      ${stat(`Aaj ki sale · ${d.sale.n} bill`, '₹' + M(d.sale.total), Number(d.sale.udhaar) ? `Udhaar mein gaya ₹${M(d.sale.udhaar)}` : 'Koi udhaar nahi', 'sale')}
+      ${stat('Aaj paisa aaya', '₹' + M(modeIn('cash') + otherIn), `Cash ₹${M(modeIn('cash'))} · UPI/bank ₹${M(otherIn)}`, 'cash')}
+      ${stat('Purana gold / chandi aaya', `${W(d.old.gold_mg)} g`, `chandi ${W(d.old.silver_mg)} g · ₹${M(d.old.total)}`, 'old')}
+      ${stat('Kul udhaar baaki', '₹' + M(d.udhaarTotal), d.overdue ? `<a href="#/udhaar">${d.overdue} grahak overdue →</a>` : 'Koi overdue nahi', d.overdue ? 'due' : '')}
     </div>
-    <div class="grid g3" style="margin-bottom:16px">
-      <div class="card"><h2>Aaj ka rate (₹/gram)</h2>
-        ${d.rates.length ? `<div class="rates">${[...d.rates].sort((x, y) => order(x) - order(y)).map(r => `<div><span class="tag ${r.metal}">${r.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(r.purity)}</span><b>₹${M(r.paise_per_g)}</b></div>`).join('')}</div>`
-          : `<p>Rate board khaali hai. ${isOwner() ? '<a href="#/rates">Aaj ka rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</p>`}</div>
-      <div class="card"><h2>Pichhle 7 din ki sale</h2><div class="bars">${week.map(w => `<div class="bar-row"><span>${wd(w.date)}</span>
-        <div class="bar"><i style="width:${Math.round(Number(w.total) / max * 100)}%"></i></div><b>₹${M(w.total)}</b></div>`).join('')}</div></div>
-      <div class="card"><h2>Girvi</h2>
-        <div class="mini"><div><span>Chalu</span><b>${d.girvi.n}</b></div><div><span>Mool</span><b>₹${M(d.girvi.principal)}</b></div>
-          <div><span>Byaaj baaki</span><b>₹${M(d.girvi.interest)}</b></div><div><span>Purani (overdue)</span><b class="${d.girvi.old ? 'bad' : ''}">${d.girvi.old}</b></div></div>
-        <p style="margin:10px 0 0"><a href="#/girvi">Girvi kholo →</a> · Khuli quotation: ${d.openQuotes} · Aaj dukaan se gaya ₹${M(paidOut)}</p></div>
+    <div class="dgrid">
+      <section class="card"><div class="dhead"><h2>Aaj ka rate</h2>${lastRate ? `<small class="muted">${dmy(lastRate)} ${lastRate.slice(11, 16)}</small>` : ''}</div>
+        ${d.rates.length ? `<div class="rlist">${[...d.rates].sort((x, y) => order(x) - order(y)).map(r => `<div><span><i class="dot ${r.metal}"></i>${r.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(r.purity)}</span><b>₹${M(r.paise_per_g)}</b><small>/g</small></div>`).join('')}</div>
+          ${isOwner() ? '<p class="dlink"><a href="#/rates">Rate badlo →</a></p>' : ''}`
+          : `<p>Rate board khaali hai. ${isOwner() ? '<a href="#/rates">Aaj ka rate daalo</a>' : 'Owner se rate daalne ko kaho.'}</p>`}</section>
+      <section class="card"><div class="dhead"><h2>Pichhle 7 din ki sale</h2><small class="muted">₹${M(weekTotal)} · ${weekBills} bill</small></div>
+        <div class="wk" role="list">${week.map((w, i) => `<div class="wk-col ${i === 6 ? 'on' : ''}" role="listitem" title="${wd(w.date)} ${dmy(w.date)}: ₹${M(w.total)} · ${w.n} bill">
+          <span class="wk-amt">${shortRs(w.total)}</span><i style="height:${Math.max(Number(w.total) ? 4 : 1, Math.round(Number(w.total) / max * 100))}%"></i>
+          <small>${i === 6 ? 'Aaj' : wd(w.date)}</small><span class="sr">${dmy(w.date)}: ₹${M(w.total)}, ${w.n} bill</span></div>`).join('')}</div></section>
+      <div class="dside">
+        <section class="card"><div class="dhead"><h2>Advance / rate fix</h2><a class="muted" href="#/advance">Kholo →</a></div>
+          <div class="mini"><div><span>Chalu advance</span><b>${a.n}</b></div><div><span>Bacha paisa</span><b>₹${M(a.left)}</b></div>
+            <div><span>Gold fix bacha</span><b>${W(a.gold_mg)} g</b></div><div><span>Chandi fix bacha</span><b>${W(a.silver_mg)} g</b></div></div>
+          ${a.expired ? `<p class="dlink"><span class="tag bad">${a.expired} ki rate fix tareekh nikli</span></p>` : ''}</section>
+        <section class="card"><div class="dhead"><h2>Girvi</h2><a class="muted" href="#/girvi">Kholo →</a></div>
+          <div class="mini"><div><span>Chalu</span><b>${d.girvi.n}</b></div><div><span>Mool</span><b>₹${M(d.girvi.principal)}</b></div>
+            <div><span>Byaaj baaki</span><b>₹${M(d.girvi.interest)}</b></div><div><span>Purani (overdue)</span><b class="${d.girvi.old ? 'bad' : ''}">${d.girvi.old}</b></div></div></section>
+      </div>
     </div>
     <div class="grid g2">
-      <div class="card"><h2>Sabse zaroori udhaar</h2>
-        ${table(['Party', 'Mobile', 'Baaki', 'Din'], d.topUdhaar.map(u => `<tr><td><a href="#/party/${u.id}">${esc(u.name)}</a>${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}</td><td>${esc(u.mobile)}</td><td class="n">₹${M(u.balance)}</td><td class="n">${u.oldestDays ?? ''}</td></tr>`), { num: [2, 3], empty: 'Kisi ka udhaar baaki nahi' })}
-        <p style="margin:10px 0 0"><a href="#/udhaar">Poori udhaar list →</a></p></div>
-      <div class="card"><h2>Haal ke bill</h2>
-        ${table(['Number', 'Customer', 'Total', ''], d.recent.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.customer_name || 'Cash')}</td><td class="n">₹${M(b.total)}</td><td>${b.kind === 'quotation' ? '<span class="tag">quotation</span>' : ''}${b.status !== 'active' ? ` <span class="tag">${esc(b.status)}</span>` : ''}</td></tr>`), { num: [2] })}</div>
-    </div>`;
+      <section class="card"><div class="dhead"><h2>Sabse zaroori udhaar</h2><a class="muted" href="#/udhaar">Poori list →</a></div>
+        ${table(['Grahak', 'Mobile', 'Baaki', 'Din'], d.topUdhaar.map(u => `<tr><td><a href="#/udhaar/${u.id}">${esc(u.name)}</a>${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}</td><td>${esc(u.mobile)}</td><td class="n">₹${M(u.balance)}</td><td class="n">${u.oldestDays ?? ''}</td></tr>`), { num: [2, 3], empty: 'Kisi ka udhaar baaki nahi' })}</section>
+      <section class="card"><div class="dhead"><h2>Haal ke bill</h2><small class="muted">Khuli quotation ${d.openQuotes} · aaj dukaan se gaya ₹${M(paidOut)}</small></div>
+        ${table(['Number', 'Customer', 'Total', ''], d.recent.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.customer_name || 'Cash')}</td><td class="n">₹${M(b.total)}</td><td>${b.kind === 'quotation' ? '<span class="tag">quotation</span>' : ''}${b.status !== 'active' ? ` <span class="tag">${esc(b.status)}</span>` : ''}</td></tr>`), { num: [2] })}</section>
+    </div></div>`;
 }
 
 // ---------------- rates ----------------

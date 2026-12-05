@@ -54,6 +54,8 @@ async function upgrade() {
   if (!String((await col('stock', 'status')).ct).includes('approval'))
     await q(`ALTER TABLE stock MODIFY status ENUM('in','sold','out','approval') NOT NULL DEFAULT 'in',
       ADD COLUMN approval_name VARCHAR(120) DEFAULT '', ADD COLUMN approval_mobile VARCHAR(10) DEFAULT '', ADD COLUMN approval_date DATE NULL`);
+  for (const t of ['invoices', 'purchases']) if (!await col(t, 'edited_at'))
+    await q(`ALTER TABLE ${t} ADD COLUMN edited_at DATETIME NULL, ADD COLUMN edited_by INT NULL`);
 }
 
 export const audit = (userId, action, entity, entityId, detail, conn) =>
@@ -101,7 +103,7 @@ export const DEFAULT_SETTINGS = {
   udhaar: { due_days: 30, remind_every_days: 7,
     reminder: 'Namaste {name} ji, {shop} mein aapka ₹{amount} baaki hai ({days} din se). Kripya jald jama karein. UPI: {upi}. Dhanyavaad!',
     promise_reminder: 'Namaste {name} ji, aapne {promise_date} tak ₹{promise_amount} jama karne ka vaada kiya tha. {shop} mein abhi ₹{amount} baaki hai. Kripya aaj jama karein. UPI: {upi}. Dhanyavaad!' },
-  rules: { cash_limit: 20000000, pan_limit: 20000000, staff_discount_limit: 100000 },
+  rules: { cash_limit: 20000000, pan_limit: 20000000, staff_discount_limit: 100000, edit_days: 3 },
 };
 
 export async function getSettings() {

@@ -93,7 +93,7 @@ async function route() {
   const [path, query = ''] = (location.hash.slice(1) || '/').split('?');
   PARAMS = new URLSearchParams(query);
   closeSearch();
-  document.body.classList.remove('thermal');
+  document.body.classList.remove('thermal', 'colour');
   main.oninput = main.onchange = main.onclick = null;
   document.querySelector('.side').classList.remove('open'); document.getElementById('menu').setAttribute('aria-expanded', 'false');
   // Highlight the menu item of this page. Detail pages light up their list page (bill 12 -> Bills).
@@ -476,6 +476,7 @@ async function billView(id) {
   main.innerHTML = top(isInv ? 'Bill ' + b.number : 'Quotation ' + b.number, `
       ${isInv ? `<label class="sr" for="copy">Copy</label><select id="copy" style="width:auto">${COPIES.map(x => opt(x, x, copy)).join('')}</select>` : ''}
       <button class="btn dark" onclick="print()">Print / PDF</button>
+      <button class="btn" id="cprint">Colour print</button>
       <button class="btn" id="thermal">80mm thermal</button>
       ${waBtn(b.mobile, waText)}
       ${isInv && b.status === 'active' && isOwner() ? '<button class="btn danger" id="cancel">Cancel</button>' + '<button class="btn danger" id="return">Wapsi (credit note)</button>' : ''}
@@ -486,6 +487,7 @@ async function billView(id) {
     <div id="extra" class="noprint"></div>
     ${invoiceDoc({ b, payments, open, qr, words, s, cn, copy })}`;
   document.getElementById('thermal').onclick = () => document.body.classList.toggle('thermal');
+  document.getElementById('cprint').onclick = () => { document.body.classList.add('colour'); addEventListener('afterprint', () => document.body.classList.remove('colour'), { once: true }); print(); };
   const cp = document.getElementById('copy');
   if (cp) cp.onchange = e => { sessionStorage.setItem('copy', e.target.value); document.querySelector('.inv .copy').textContent = e.target.value; };
   const ex = document.getElementById('extra');

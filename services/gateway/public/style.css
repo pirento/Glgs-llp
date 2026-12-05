@@ -283,13 +283,16 @@ body.thermal .doc .wide { display: none; }
   .doc { border: 0; max-width: none; padding: 0; }
   .card { border: 0; padding: 0; }
   @page { size: A4; margin: 10mm; }
-  .doc { print-color-adjust: economy; -webkit-print-color-adjust: economy; }
-  .inv { color: #000; max-width: none; font-size: 11px; --b: #000; } .inv img { filter: grayscale(1) contrast(1.2); }
-  .inv h1, .inv h2, .inv .cust, .inv .lbl, .inv .meta span, .inv .copy, .inv .unit, .inv .decl, .sub { color: #000 !important; }
-  .inv table.items th, .inv .band, .inv .amounts tr.big td { background: none !important; }
-  .inv table.items { font-size: 10.5px; } .inv table.items th { border-bottom: 1.5px solid #000; }
-  .inv table.items td, .inv table.items th + th, .inv table.items td + td, .inv .amounts table td, .inv .unit { border-color: #999; }
-  .inv .stamp { color: #999; border-color: #999; }
+  .inv { max-width: none; font-size: 11px; } .inv table.items { font-size: 10.5px; }
+  /* Normal print is black and white (saves ink); body.colour (bill "Colour print" button) keeps the screen colours. */
+  .colour .doc { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body:not(.colour) .doc { print-color-adjust: economy; -webkit-print-color-adjust: economy; }
+  body:not(.colour) .inv { color: #000; --b: #000; } body:not(.colour) .inv img { filter: grayscale(1) contrast(1.2); }
+  body:not(.colour) :is(.inv h1, .inv h2, .inv .cust, .inv .lbl, .inv .meta span, .inv .copy, .inv .unit, .inv .decl, .sub) { color: #000 !important; }
+  body:not(.colour) :is(.inv table.items th, .inv .band, .inv .amounts tr.big td) { background: none !important; }
+  body:not(.colour) .inv table.items th { border-bottom: 1.5px solid #000; }
+  body:not(.colour) :is(.inv table.items td, .inv table.items th + th, .inv table.items td + td, .inv .amounts table td, .inv .unit) { border-color: #999; }
+  body:not(.colour) .inv .stamp { color: #999; border-color: #999; }
   .inv.page2 { break-before: page; margin-top: 0; }
   .doc .scroll { overflow: visible; }
 }

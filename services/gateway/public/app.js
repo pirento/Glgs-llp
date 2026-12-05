@@ -730,8 +730,9 @@ async function renderProfile(el, id) {
   const last = [...money].reverse().find(l => Number(l.credit) > 0);
   const advByNo = Object.fromEntries(d.advances.map(a => [a.number, a.id]));
   const counts = { open: d.openBills.length, bills: d.bills.length, jama: money.length, adv: d.advances.length };
-  let tab = sessionStorage.getItem('ptab') || (d.openBills.length ? 'open' : 'jama');
-  if (!PTABS[tab]) tab = 'jama';
+  // The open tab is remembered for this grahak only; another grahak starts on khule bill (or jama if none).
+  const saved = JSON.parse(sessionStorage.getItem('ptab') || '{}');
+  let tab = saved.id === p.id && PTABS[saved.tab] ? saved.tab : d.openBills.length ? 'open' : 'jama';
   const [netLabel, netCls] = net > 0 ? ['Lena hai (kul baaki)', 'due'] : net < 0 ? ['Dukaan par jama (advance)', 'plus'] : ['Hisaab barabar', ''];
 
   const panels = {
@@ -783,19 +784,19 @@ async function renderProfile(el, id) {
   wireDiary(p.id);
 
   const box = el.querySelector('#pbox');
-  const show = t => { tab = t; sessionStorage.setItem('ptab', t); el.querySelectorAll('.ptab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t)); el.querySelectorAll('.ppanel').forEach(x => { x.hidden = x.dataset.panel !== t; }); };
+  const show = t => { tab = t; sessionStorage.setItem('ptab', JSON.stringify({ id: p.id, tab: t })); el.querySelectorAll('.ptab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t)); el.querySelectorAll('.ppanel').forEach(x => { x.hidden = x.dataset.panel !== t; }); };
   const done = async msg => { await route(); flash(document.getElementById('pmsg'), msg, true); };
 
   // Jama (or money given by the shop): optional bill, "Poora" fills what is due.
   const jamaForm = (billId = '') => {
     box.innerHTML = `<form class="card" id="jf"><h2>Jama karo: ${esc(p.name)}</h2>
       <p class="muted" style="margin-top:0">Jitna aaya utna likho: thoda, aadha ya poora. Baaki turant kam hoga aur "Jama / payment" mein date ke saath dikhega.</p>
-      <div class="row">
-        <div><label for="jd">Kaunsa</label><select id="jd" name="direction">${opt('in', 'Grahak ne diya (jama)')}${opt('out', 'Dukaan ne diya')}</select></div>
+      <div class="grid g3 jgrid">
         <div><label for="ja">Kitna ₹</label><input id="ja" name="amount" inputmode="decimal" required></div>
         <div><label for="jm">Kaise</label><select id="jm" name="mode">${MODES.map(m => opt(m, MODE_NAME[m])).join('')}</select></div>
-        <div><label for="jb">Kis bill par</label><select id="jb" name="invoice_id">${opt('', 'Kul baaki par')}${d.openBills.map(b => opt(b.id, `${b.number} · baaki ₹${M(b.open_amount)}`, String(billId))).join('')}</select></div>
-        <div><label for="jn">Note</label><input id="jn" name="note" placeholder="jaise: beta de gaya"></div>
+        <div class="jdir"><label for="jb">Kis bill par</label><select id="jb" name="invoice_id">${opt('', 'Kul baaki par')}${d.openBills.map(b => opt(b.id, `${b.number} · baaki ₹${M(b.open_amount)}`, String(billId))).join('')}</select></div>
+        <div class="jdir"><label for="jd">Kaunsa</label><select id="jd" name="direction">${opt('in', 'Grahak ne diya (jama)')}${opt('out', 'Dukaan ne diya')}</select></div>
+        <div class="span2"><label for="jn">Note</label><input id="jn" name="note" placeholder="jaise: beta de gaya"></div>
       </div>
       <div class="toolbar" style="margin-top:10px"><button class="btn primary">Save</button><button type="button" class="btn" id="jfull"></button><button type="button" class="btn" id="jfx">Band karo</button></div>
       <p id="jfm"></p></form>`;
@@ -809,7 +810,7 @@ async function renderProfile(el, id) {
       if (v.direction === 'in' && paise > Math.max(net, 0) && !confirm(`₹${M(paise)} kul baaki (₹${M(Math.max(net, 0))}) se zyada hai. Zyada paisa grahak ke khate mein jama (advance) rahega. Theek hai?`)) return;
       try {
         await post('/api/payments', { ...v, party_id: p.id, invoice_id: v.invoice_id ? Number(v.invoice_id) : null });
-        refreshBadge(); sessionStorage.setItem('ptab', 'jama');
+        refreshBadge(); sessionStorage.setItem('ptab', JSON.stringify({ id: p.id, tab: 'jama' }));
         const left = v.direction === 'in' ? net - paise : net + paise;
         await done(`₹${M(paise)} ${v.direction === 'in' ? 'jama ho gaya' : 'diya likh liya'}. ${p.name}: ${left > 0 ? 'ab baaki ₹' + M(left) : left < 0 ? 'advance ₹' + M(-left) : 'hisaab barabar'}.`);
       } catch (x) { flash(box.querySelector('#jfm'), x.message); }
@@ -825,8 +826,8 @@ async function renderProfile(el, id) {
     if (pa === 'jama') return jamaForm();
     if (pa === 'bill') { sessionStorage.setItem('prefill', JSON.stringify({ customer: { name: p.name, mobile: p.mobile, address: p.address, gstin: p.gstin, pan: p.pan, state_code: p.state_code } })); location.hash = '#/new/invoice'; return; }
     if (pa === 'adv') { sessionStorage.setItem('advprefill', JSON.stringify({ name: p.name, mobile: p.mobile, address: p.address })); location.hash = '#/advance/new'; return; }
-    if (pa === 'vaada') { show('diary'); document.getElementById('dk')?.focus(); return; }
-    if (pa === 'print') { show('khata'); print(); return; }
+    if (pa === 'vaada') { box.innerHTML = ''; show('diary'); document.getElementById('dk')?.focus(); return; }
+    if (pa === 'print') { box.innerHTML = ''; show('khata'); print(); return; }
     if (pa === 'edit') {
       box.innerHTML = `<form class="card" id="pef"><h2>Grahak badlo</h2><div class="grid g3">
         ${[['name', 'Naam'], ['mobile', 'Mobile'], ['address', 'Pata'], ['gstin', 'GSTIN'], ['pan', 'PAN'], ['state_code', 'State code']].map(([k, l]) => `<div><label for="pe-${k}">${l}</label><input id="pe-${k}" name="${k}" value="${esc(p[k])}"></div>`).join('')}</div>
@@ -838,7 +839,7 @@ async function renderProfile(el, id) {
     }
     if (pa === 'delete') {
       const word = sureDelete(`Grahak ${p.name} (${p.mobile})`); if (!word) return;
-      try { await del('/api/parties/' + p.id, word); location.hash = '#/parties'; } catch (x) { alert(x.message); }
+      try { await del('/api/parties/' + p.id, word); refreshBadge(); location.hash = location.hash.startsWith('#/udhaar') ? '#/udhaar' : '#/parties'; } catch (x) { alert(x.message); }
       return;
     }
     const l = d.ledger.find(x => String(x.id) === (payedit || paydel)); if (!l) return;
@@ -915,7 +916,12 @@ async function udhaar(sel) {
   const sum = list => list.reduce((x, u) => x + u.balance, 0);
   const FILTERS = { todo: ['Aaj ka kaam', u => TODO.includes(u.next)], all: ['Sab', () => true], overdue: ['Overdue', u => u.overdue], vaada: ['Vaada wale', u => u.promise && u.next !== 'ok'] };
   let f = sessionStorage.getItem('uf'); if (!FILTERS[f]) f = todo.length ? 'todo' : 'all';
-  main.innerHTML = top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button>') + `
+  const chosen = id && all.find(u => u.id === id);
+  if (chosen && !FILTERS[f][1](chosen)) f = 'all'; // e.g. opened from the dashboard: show its card too
+  // Computer: no grahak chosen yet -> open the first one of the list, so the page is never half empty.
+  const first = all.filter(FILTERS[f][1])[0];
+  if (!id && first && matchMedia('(min-width: 1100px)').matches) { history.replaceState(null, '', '#/udhaar/' + first.id); return udhaar(first.id); }
+  main.innerHTML = top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button>').replace('class="top"', `class="top ${id ? 'has-sel' : ''}"`) + `
     <div class="grid g4 ukpi ${id ? 'has-sel' : ''}" style="margin-bottom:16px">
       <div class="kpi dark"><span>Kul udhaar baaki</span><b>₹${M(sum(all))}</b><small>${all.length} grahak</small></div>
       <div class="kpi"><span>Overdue (due date nikal gayi)</span><b>₹${M(sum(all.filter(u => u.overdue)))}</b><small>${all.filter(u => u.overdue).length} grahak</small></div>

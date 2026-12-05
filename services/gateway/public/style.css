@@ -448,3 +448,12 @@ a.pill, button.pill { text-decoration: none; color: inherit; background: transpa
 @media (max-width: 640px) { .dstat { padding: 12px; } .dstat b { font-size: 19px; } .wk { height: 160px; gap: 4px; } }
 .dhead { flex-wrap: wrap; }
 @media (max-width: 640px) { .dash .mini { grid-template-columns: 1fr 1fr; } }
+/* udhaar: jama form in two rows; phone keeps the list near the top */
+.jgrid .span2 { grid-column: span 2; }
+@media (max-width: 1099px) { .top.has-sel .toolbar { display: none; } }
+@media (max-width: 640px) {
+  .ukpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px; }
+  .ukpi .kpi { padding: 10px 12px; } .ukpi .kpi b { font-size: 17px; } .ukpi .kpi span { font-size: 12px; }
+  .jgrid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .jgrid .jdir { grid-column: span 2; }
+}

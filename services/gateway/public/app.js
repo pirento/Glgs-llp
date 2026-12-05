@@ -933,17 +933,25 @@ async function udhaar(sel) {
     <div class="card">
       <div class="ubar noprint">
         <div class="toolbar" role="radiogroup" aria-label="Kaunse dikhayein">${Object.entries(FILTERS).map(([k, [label, fn]]) => `<label class="pill"><input type="radio" name="uf" value="${k}" ${k === f ? 'checked' : ''}> ${label} (${all.filter(fn).length})</label>`).join('')}</div>
+        <div class="only-stack"><label for="usort" class="sr">Kram</label><select id="usort">${opt('', 'Kram: jaisa hai')}${opt('balance:-1', 'Baaki: zyada pehle')}${opt('balance:1', 'Baaki: kam pehle')}${opt('days:-1', 'Din: purana pehle')}${opt('name:1', 'Naam: A-Z')}${opt('vaada:1', 'Vaada: jaldi wala pehle')}${opt('paid:-1', 'Aakhri jama: naya pehle')}</select></div>
         <div><label for="uq" class="sr">Naam ya mobile</label><input id="uq" type="search" placeholder="Naam ya mobile se dhoondo" value="${esc(sessionStorage.getItem('uq') || '')}"></div>
       </div>
-      <p class="muted noprint" style="margin:8px 0 0">Line par click karo: grahak ka poora khata khulega. Paisa aaye to <b>Jama</b> dabao.</p>
+      <p class="muted noprint" style="margin:8px 0 0">Line par click karo: grahak ka poora khata khulega. Paisa aaye to <b>Jama</b> dabao.<span class="hide-stack"> Column ka naam (Baaki, Din…) dabao to us hisaab se line lagengi.</span></p>
       <div id="ureg"></div>
     </div>`;
 
+  // Column sort: key -> [value of a line, first direction]. Empty values (no vaada / no jama) always go last.
+  const SORTS = { name: [u => u.name.toLowerCase(), 1], balance: [u => u.balance, -1], days: [u => u.oldestDays ?? 0, -1],
+    vaada: [u => u.promise && u.next !== 'ok' ? String(u.promise.promise_date).slice(0, 10) : null, 1], paid: [u => u.lastPaid ? String(u.lastPaid.date).slice(0, 10) : null, -1] };
+  let [sk, sd] = (sessionStorage.getItem('us') || '').split(':'); sd = Number(sd); if (!SORTS[sk]) sk = '';
+  const th = (k, label, cls = '') => `<th class="${cls}" aria-sort="${sk === k ? (sd > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="sortb" data-sort="${k}">${label}</button></th>`;
   const draw = () => {
     const s = document.getElementById('uq').value.trim().toLowerCase();
     const rows = all.filter(FILTERS[f][1]).filter(u => !s || u.name.toLowerCase().includes(s) || String(u.mobile).includes(s));
+    const us = document.getElementById('usort'); us.value = sk + ':' + sd; if (us.selectedIndex < 0) us.value = '';
+    if (sk) { const v = SORTS[sk][0]; rows.sort((a, b) => { const x = v(a), y = v(b); return x === y ? 0 : x === null ? 1 : y === null ? -1 : (x < y ? -sd : sd); }); }
     document.getElementById('ureg').innerHTML = `<div class="scroll"><table class="ureg"><thead><tr>
-      <th>Grahak</th><th class="n">Baaki ₹</th><th class="n">Din</th><th>Haalat</th><th class="opt">Vaada</th><th class="opt">Aakhri jama</th><th class="noprint"><span class="sr">Kaam</span></th></tr></thead>
+      ${th('name', 'Grahak')}${th('balance', 'Baaki ₹', 'n')}${th('days', 'Din', 'n')}<th>Haalat</th>${th('vaada', 'Vaada', 'opt')}${th('paid', 'Aakhri jama', 'opt')}<th class="noprint"><span class="sr">Kaam</span></th></tr></thead>
       <tbody>${rows.map(u => {
         const [label, cls] = NEXT[u.next];
         return `<tr data-go="${u.id}"><td><a href="#/udhaar/${u.id}"><b>${esc(u.name)}</b></a><br><small class="muted">${esc(u.mobile)}</small></td>
@@ -955,11 +963,16 @@ async function udhaar(sel) {
       }).join('') || `<tr><td colspan="7" class="muted">${f === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Koi grahak nahi mila'}</td></tr>`}</tbody>
       ${rows.length ? `<tfoot><tr><th>Kul (${rows.length} grahak)</th><th class="n">${M(sum(rows))}</th><th colspan="5"></th></tr></tfoot>` : ''}</table></div>`;
   };
-  main.onchange = e => { if (e.target.name === 'uf') { f = e.target.value; sessionStorage.setItem('uf', f); draw(); } };
+  main.onchange = e => {
+    if (e.target.name === 'uf') { f = e.target.value; sessionStorage.setItem('uf', f); draw(); }
+    if (e.target.id === 'usort') { [sk, sd] = e.target.value.split(':'); sd = Number(sd); sessionStorage.setItem('us', e.target.value); draw(); }
+  };
   main.oninput = e => { if (e.target.id === 'uq') { sessionStorage.setItem('uq', e.target.value); draw(); } };
   // A click anywhere on a line opens that grahak (links and buttons keep their own job).
   document.getElementById('ureg').onclick = e => {
     const j = e.target.closest('[data-jama]'); if (j) { sessionStorage.setItem('uopen', j.dataset.jama); return; }
+    const so = e.target.closest('[data-sort]');
+    if (so) { const k = so.dataset.sort; sd = sk === k ? -sd : SORTS[k][1]; sk = k; sessionStorage.setItem('us', sk + ':' + sd); draw(); document.querySelector(`[data-sort="${k}"]`).focus(); return; }
     const r = e.target.closest('[data-go]'); if (!r || e.target.closest('a, button')) return;
     location.hash = '#/udhaar/' + r.dataset.go;
   };

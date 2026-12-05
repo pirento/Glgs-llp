@@ -71,6 +71,18 @@ Purana database (username/password wala) apne aap email column ke saath upgrade 
 5. Ek test bill banao, print karke dekho, phir usi din cancel kar do (cancel report mein dikhega).
 6. Backup page par "Abhi backup banao" → Download karke dekh lo ki file aati hai.
 
+## Vercel par test (domain lene se pehle)
+
+Vercel par app ek function ki tarah chalti hai (`api/index.js` + `vercel.json`); code wahi hai, Hostinger wala tarika nahi badla.
+
+1. **MySQL bahar chahiye** (Vercel mein MySQL nahi hai): TiDB Cloud Serverless ya Aiven MySQL ka free plan, ya Hostinger ka "Remote MySQL" (apna IP nahi, `%` allow karna padega). Cloud MySQL ke saath `DB_SSL=true`.
+2. vercel.com → Add New → Project → GitHub se `Glgs-llp` repo chuno. Framework: **Other**. Build/Output khaali chhodo.
+3. Environment variables (Vercel → Settings → Environment Variables, chat mein kabhi mat bhejo): `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME`, `DB_SSL`, `CLERK_PUBLISHABLE_KEY` (abhi wala `pk_test`), `CLERK_SECRET_KEY` (`sk_test`), `ADMIN_EMAIL`, `APP_URL` (jaise `https://glgs-llp.vercel.app`), optional `ANTHROPIC_API_KEY`.
+4. Deploy. Pehli request par tables apne aap ban jaati hain.
+5. Clerk ka development key `*.vercel.app` par chal jaata hai. Production key (`pk_live`) ke liye apna domain chahiye.
+
+Vercel par **roz ka automatic backup nahi chalta** (wahan file save nahi rehti). Backup page par "Abhi backup banao" ke turant baad Download karo, aur database wali company ka backup chalu rakho. Asli dukaan ka data rakhne se pehle Hostinger / VPS par shift karna behtar hai.
+
 ## Hostinger par lagana
 
 1. hPanel → Databases → MySQL: database aur user banao.

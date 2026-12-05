@@ -12,7 +12,8 @@ import zlib from 'node:zlib';
 import { pool, q, tx, audit } from './db.js';
 import { todayIST } from './http.js';
 
-export const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR || 'backups');
+// On Vercel only /tmp is writable and it is wiped often: a backup there is only good for downloading right away.
+export const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR || (process.env.VERCEL ? '/tmp/glgs-backups' : 'backups'));
 const KEEP = Number(process.env.BACKUP_KEEP || 30); // how many old files to keep on the server
 const NAME = /^glgs-\d{4}-\d{2}-\d{2}-\d{4}(\d{2})?\.json\.gz$/; // only names we made are ever read or served
 

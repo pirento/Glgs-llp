@@ -14,6 +14,8 @@ export const pool = mysql.createPool({
   supportBigNumbers: true,
   multipleStatements: true,
   timezone: '+05:30',
+  // Cloud MySQL (TiDB Cloud, Aiven, PlanetScale...) needs an encrypted connection: DB_SSL=true
+  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
 });
 
 export const q = async (sql, params = [], conn = pool) => (await conn.query(sql, params))[0];

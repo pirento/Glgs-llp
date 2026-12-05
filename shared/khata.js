@@ -35,7 +35,7 @@ export async function cashToday(conn, partyId, mobile, date) {
 // One pass over the whole ledger: fine for a single shop (a few thousand rows).
 export async function udhaarList() {
   const today = todayIST(), settings = await getSettings();
-  const rows = await q('SELECT l.party_id, l.date, l.debit, l.credit, l.due_date, l.created_at FROM ledger l ORDER BY l.date, l.id');
+  const rows = await q('SELECT l.party_id, l.date, l.ref_type, l.debit, l.credit, l.due_date, l.created_at FROM ledger l ORDER BY l.date, l.id');
   const by = new Map();
   for (const r of rows) { if (!by.has(r.party_id)) by.set(r.party_id, []); by.get(r.party_id).push({ ...r, debit: Number(r.debit), credit: Number(r.credit) }); }
   const parties = new Map((await q('SELECT id, name, mobile, address FROM parties')).map(p => [p.id, p]));
@@ -57,7 +57,9 @@ export async function udhaarList() {
     // Money entered after the vaada was written down counts towards keeping it.
     const paidSince = f.promise ? es.filter(e => e.created_at >= f.promise.at).reduce((s, e) => s + e.credit, 0) : 0;
     const next = udhaarNext({ balance, overdue: age.overdue, lastReminder: f.lastReminder, promise: f.promise, paidSince, today, everyDays: Number(settings.udhaar.remind_every_days) || 7 });
-    out.push({ ...parties.get(pid), balance, ...age, ...f, next });
+    // Last money received from this party: at the bill or later in the khata (not old gold, returns or cancels).
+    const lp = es.findLast(e => e.credit > 0 && (e.ref_type === 'payment' || e.ref_type === 'bill_paid'));
+    out.push({ ...parties.get(pid), balance, ...age, ...f, next, lastPaid: lp ? { date: lp.date, amount: lp.credit } : null });
   }
   return out.sort((a, b) => (b.oldestDays ?? -1) - (a.oldestDays ?? -1) || b.balance - a.balance);
 }

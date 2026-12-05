@@ -111,6 +111,7 @@ main:focus { outline: none; }
 main { padding: 22px clamp(14px, 2.5vw, 32px) 60px; min-width: 0; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .top h1 { font-size: 26px; margin: 0; }
+.top .toolbar .btn.small { min-height: 38px; padding: 8px 18px; font-size: 14px; } /* WhatsApp same size as its neighbours */
 .card { background: var(--card); border: 1px solid var(--rule); border-radius: var(--r); padding: 18px; margin-bottom: 16px; }
 .card h2 { font-size: 17px; }
 .grid { display: grid; gap: 12px; }
@@ -156,7 +157,7 @@ table.lines input, table.lines select { width: 100%; min-width: 0; }
 /* list + form pages: side by side only on wide screens, so tables never get squeezed */
 @media (max-width: 1200px) { .split { grid-template-columns: minmax(0, 1fr); } }
 .bill-grid { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
-.sumcard { position: sticky; top: 16px; }
+.sumcard { position: sticky; top: 84px; } /* below the sticky search bar, not under it */
 .menu-btn { display: none; }
 .btn.wa { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
 @media (max-width: 1000px) { .bill-grid { grid-template-columns: minmax(0, 1fr); } .sumcard { position: static; } }
@@ -185,6 +186,9 @@ table.lines input, table.lines select { width: 100%; min-width: 0; }
 @media (max-width: 640px) {
   main { padding: 14px 10px 60px; }
   .top h1 { font-size: 21px; }
+  /* phone: page buttons in a neat 2-column grid instead of a pile of uneven rows */
+  .top .toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+  .top .toolbar > :not(.sr) { width: 100% !important; min-width: 0; padding-left: 8px; padding-right: 8px; }
   .g2, .g3, .g4, .g6, .rates, .mini, .bill-grid { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 14px; }
   .kpi b { font-size: 20px; }
@@ -201,8 +205,10 @@ table.lines input, table.lines select { width: 100%; min-width: 0; }
 .pill input { width: auto; min-height: 0; margin: 0; accent-color: var(--accent); }
 .pill:has(input:checked) { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 tr.cut td { text-decoration: line-through; color: var(--muted); }
-.udh td:first-child { min-width: 150px; } .udh .toolbar { flex-wrap: nowrap; } .udh .btn { white-space: nowrap; } /* udhaar list: name on one line, buttons side by side */
-@media (max-width: 860px) { .udh .toolbar { flex-wrap: wrap; } }
+.udh td:first-child { min-width: 150px; } .udh .toolbar { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px; } .udh .btn { white-space: nowrap; } /* udhaar list: name on one line, row buttons two per line so the table fits */
+@media (max-width: 860px) { /* phone: the row's buttons get the full width, two per line */
+  .udh .toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .udh .toolbar .btn { width: 100%; }
+  .udh table.stack td:last-child { grid-column: 1 / -1; } }
 tr.done td { background: color-mix(in srgb, var(--ok) 8%, transparent); } /* udhaar row: reminder sent just now */
 /* stock tag labels, 50 x 25 mm */
 .labels { display: grid; grid-template-columns: repeat(auto-fill, 50mm); gap: 3mm; }
@@ -300,7 +306,7 @@ body.thermal .doc .wide { display: none; }
 /* ---------- Search bar (top of every page) ---------- */
 .content { min-width: 0; display: flex; flex-direction: column; }
 html { scroll-padding-top: 84px; } /* a focused field never hides under the sticky search bar */
-.topbar { position: sticky; top: 0; z-index: 15; padding: 12px clamp(14px, 2.5vw, 32px); background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--rule); }
+.topbar { position: sticky; top: 0; z-index: 15; padding: 12px clamp(14px, 2.5vw, 32px); background: var(--paper); border-bottom: 1px solid var(--rule); }
 .gsearch { position: relative; display: flex; align-items: center; max-width: 760px; }
 .gsearch .ico { position: absolute; left: 14px; width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
 .gsearch input { width: 100%; min-height: 44px; padding: 8px 44px 8px 42px; border-radius: 999px; border: 1px solid var(--rule); background: var(--card); font-size: 15px; }

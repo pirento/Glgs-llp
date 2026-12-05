@@ -85,7 +85,7 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 
 **Bill number:** default `2026/061` jaisa (financial year / number). Purane bill ke aage chalana ho to Settings → Bill format → "Agla bill number" (jaise 62).
 
-**Bill aur print:** invoice A4 ke ek page par purane GLGS bill jaisa box wala format (logo, GSTIN, Bill To, HUID items, rakam shabdon mein, Sub total/GST/Total/Received/Balance, bank + UPI QR, terms, signatory), dusre page par "Hamara bharosa" (Settings → Bill format se badlo). Screen par rang, print black & white printer ke liye saaf (fill nahi, logo grey). 80mm thermal bhi.
+**Bill aur print:** invoice A4 ke ek page par purane GLGS bill jaisa box wala format (logo, GSTIN, Bill To, HUID items, rakam shabdon mein, Sub total/GST/Total/Received/Balance, bank + UPI QR, terms, signatory), dusre page par "Hamara bharosa" (Settings → Bill format se badlo). Screen par rang, Print / PDF black & white printer ke liye saaf (fill nahi, logo grey). **Colour print** button se bill screen jaise rangon mein chhapta hai. 80mm thermal bhi.
 
 **Hisaab ke niyam:** naye gehne par wastage nahi: taxable = metal + making + stone + hallmark − discount; 3% GST (same state CGST+SGST, doosra state IGST); total nearest rupee; purana gold = net × purity × 24K rate × (1 − wastage/cut%) ya (net − gram cut) × purity. HSN default gold 711319, chandi 711311 (Settings → GST).
 
@@ -111,6 +111,7 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
   - Overdue party ko har 7 din (Settings → Udhaar) par dobara yaad dilane ko kehti hai.
   - **Vaada**: party kahe "15 tareekh ko 5000 dunga" to Vaada likho. Us din tak wo "Aaj ka kaam" mein nahi aati; din par paisa na aaye to "Vaada toota" dikhta hai aur WhatsApp mein vaade wala message jaata hai.
   - Party page par **Udhaar diary**: har reminder, vaada aur note (kisne likha) ek jagah.
+  - **Jama karo**: har party ki line par. Jitna aaya utna likho (thoda, aadha ya "Poora"), cash / UPI / card / bank / cheque. Baaki turant kam hota hai, "aakhri jama" (kitna, kab) baaki ke neeche dikhta hai, aur party khate mein har jama date ke saath. Baaki se zyada likho to app poochti hai (zyada paisa advance rehta hai).
 - **Backup**: roz apne aap ek file; Owner → Backup page par "Abhi backup banao" aur Download. Data wapas laana sirf server par: `npm run restore -- backups/FILE` (pehle abhi ka backup banata hai, "RESTORE" likhne par hi chalta hai). Command se backup: `npm run backup`.
 - **Search (har page ke upar)**: bill number, customer/party ka naam, mobile, GSTIN, HUID, girvi number, saamaan ka naam ya bill ka ₹ amount (jaise 71173) likho. Bills, quotation, party (kitna lena/dena), kharid voucher, girvi, stock aur karigar sab ek saath dikhte hain; click karke kholo. Enter = poora results page. Keyboard par kahin bhi `/` dabao to search khulta hai.
 - **Reports**: 15 reports 6 hisson mein (Roz ka hisaab, Bikri, Purana gold, Khata, Maal, GST/CA). Nayi: Payment register, Bill register, Karigar baaki, Rate history.

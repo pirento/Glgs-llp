@@ -765,6 +765,14 @@ async function udhaar() {
       <div class="kpi"><span>Aaj ka kaam</span><b>${todo.length} party</b><small>Yaad dilana ${all.filter(u => u.next === 'remind').length} · vaada ${all.filter(u => u.next.startsWith('promise')).length}</small></div>
       <div class="kpi"><span>Vaade aage ke</span><b>${all.filter(u => u.next === 'wait').length} party</b><small>₹${M(sum(all.filter(u => u.next === 'wait')))} aane wala</small></div>
     </div>
+    <p id="umsg" role="status"></p>
+    ${canWrite() ? `<form class="card noprint" id="jf" hidden><h2 id="jft">Jama karo</h2>
+      <p class="muted" style="margin-top:0">Jitna aaya utna likho: thoda, aadha ya poora. Baaki apne aap kam ho jayega aur party ke khate mein date ke saath dikhega.</p>
+      <div class="row">
+      <div><label for="ja">Kitna ₹ aaya</label><input id="ja" name="amount" inputmode="decimal" required></div>
+      <div><label for="jm">Kaise aaya</label><select id="jm" name="mode">${MODES.map(m => opt(m, MODE_NAME[m])).join('')}</select></div>
+      <div><label for="jn">Note</label><input id="jn" name="note" placeholder="jaise: beta de gaya"></div>
+      <button class="btn primary" style="flex:0 0 auto">Jama karo</button><button type="button" class="btn" id="jfull" style="flex:0 0 auto"></button><button type="button" class="btn" id="jfc" style="flex:0 0 auto">Band karo</button></div><p id="jfm"></p></form>` : ''}
     <form class="card noprint" id="vf" hidden><h2 id="vft">Vaada likho</h2><div class="row">
       <div><label for="vd">Kab tak dega</label><input id="vd" name="promise_date" type="date" min="${today()}" required></div>
       <div><label for="va">Kitna ₹ (khaali = kuch bhi)</label><input id="va" name="promise_amount" inputmode="decimal"></div>
@@ -778,7 +786,7 @@ async function udhaar() {
       <div id="ulist" class="udh"></div>
       <p class="muted" style="margin:10px 0 0">WhatsApp dabane par message bhara hua khulega, sirf Send dabana hai; app apne aap "reminder bheja" likh leti hai.
         Overdue party ko har ${S.udhaar.remind_every_days || 7} din par dobara yaad dilane ko kehti hai. Vaada likhne par us din tak "Aaj ka kaam" mein nahi aayegi.
-        Paisa aaye to party ke naam par jaakar "Payment entry" karo.</p>
+        Paisa aaye (thoda ya poora) to us party ki line par "Jama karo" dabao.</p>
     </div>`;
 
   const draw = () => {
@@ -787,10 +795,10 @@ async function udhaar() {
     document.getElementById('ulist').innerHTML = table(['Party', 'Baaki ₹', 'Kitne din', '90+ din ka', 'Aakhri yaad', 'Vaada', 'Kya karna hai', ''], rows.map(u => {
       const [label, cls] = NEXT[u.next];
       return `<tr><td><a href="#/party/${u.id}"><b>${esc(u.name)}</b></a><br><small class="muted">${esc(u.mobile)}</small></td>
-        <td class="n"><b>${M(u.balance)}</b></td><td class="n">${u.oldestDays ?? ''}${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}</td>
+        <td class="n"><b>${M(u.balance)}</b>${u.lastPaid ? `<br><small class="muted">aakhri jama ₹${M(u.lastPaid.amount)}<br>${dmy(u.lastPaid.date)}</small>` : ''}</td><td class="n">${u.oldestDays ?? ''}${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}</td>
         <td class="n">${u.buckets['90+'] ? M(u.buckets['90+']) : ''}</td><td>${lastSent(u)}</td><td>${vaadaText(u)}</td>
         <td>${label ? `<span class="tag ${cls}">${label}</span>` : ''}</td>
-        <td><div class="toolbar">${remindBtn(u)}${canWrite() ? `<button class="btn small" data-vaada="${u.id}">Vaada</button>` : ''}<a class="btn small" href="#/party/${u.id}">Jama / khata</a></div></td></tr>`;
+        <td><div class="toolbar">${canWrite() ? `<button class="btn small primary" data-jama="${u.id}">Jama karo</button>` : ''}${remindBtn(u)}${canWrite() ? `<button class="btn small" data-vaada="${u.id}">Vaada</button>` : ''}<a class="btn small" href="#/party/${u.id}">Khata</a></div></td></tr>`;
     }), { num: [1, 2, 3], empty: f === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Kisi ka udhaar baaki nahi' });
   };
   main.onchange = e => { if (e.target.name === 'uf') draw(); };
@@ -799,13 +807,39 @@ async function udhaar() {
   // Vaada form opens on top for the chosen party.
   const vf = document.getElementById('vf');
   let vaadaFor = null;
+  const jf = document.getElementById('jf');
+  let jamaFor = null;
   main.onclick = e => {
+    const j = e.target.closest('[data-jama]');
+    if (j) {
+      jamaFor = all.find(u => u.id === Number(j.dataset.jama));
+      document.getElementById('jft').textContent = `Jama: ${jamaFor.name} (baaki ₹${M(jamaFor.balance)})`;
+      document.getElementById('jfull').textContent = `Poora ₹${M(jamaFor.balance)}`;
+      vf.hidden = true; jf.hidden = false; jf.reset(); document.getElementById('jfm').textContent = '';
+      jf.scrollIntoView({ behavior: 'smooth' }); document.getElementById('ja').focus();
+      return;
+    }
     const b = e.target.closest('[data-vaada]'); if (!b) return;
+    if (jf) jf.hidden = true;
     vaadaFor = all.find(u => u.id === Number(b.dataset.vaada));
     document.getElementById('vft').textContent = `Vaada: ${vaadaFor.name} (baaki ₹${M(vaadaFor.balance)})`;
     vf.hidden = false; vf.reset(); vf.scrollIntoView({ behavior: 'smooth' }); document.getElementById('vd').focus();
   };
   document.getElementById('vfc').onclick = () => { vf.hidden = true; };
+  if (jf) {
+    document.getElementById('jfc').onclick = () => { jf.hidden = true; };
+    document.getElementById('jfull').onclick = () => { document.getElementById('ja').value = (jamaFor.balance / 100).toFixed(2); };
+    jf.onsubmit = async e => {
+      e.preventDefault(); const f = form(jf), paise = Math.round(Number(f.amount) * 100);
+      if (paise > jamaFor.balance && !confirm(`₹${M(paise)} baaki (₹${M(jamaFor.balance)}) se zyada hai. Zyada paisa party ke khate mein advance rahega. Theek hai?`)) return;
+      try {
+        await post('/api/payments', { party_id: jamaFor.id, direction: 'in', amount: f.amount, mode: f.mode, note: f.note });
+        const left = jamaFor.balance - paise, who = jamaFor.name;
+        refreshBadge(); await route();
+        flash(document.getElementById('umsg'), `₹${M(paise)} jama ho gaya: ${who} ka ${left > 0 ? 'ab baaki ₹' + M(left) : left < 0 ? 'advance ₹' + M(-left) : 'poora udhaar khatam'}.`, true);
+      } catch (x) { flash(document.getElementById('jfm'), x.message); }
+    };
+  }
   vf.onsubmit = async e => {
     e.preventDefault();
     try { await post(`/api/udhaar/${vaadaFor.id}/followup`, { kind: 'promise', ...form(vf) }); refreshBadge(); route(); }

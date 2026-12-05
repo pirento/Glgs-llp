@@ -16,7 +16,7 @@ import { startBackupSchedule } from '../../shared/backup.js';
 export const SERVICES = {
   settings: { port: 3001, paths: ['/api/settings', '/api/rates'] },
   billing: { port: 3002, paths: ['/api/bills', '/api/purchases', '/api/stock'] },
-  khata: { port: 3003, paths: ['/api/parties', '/api/payments', '/api/udhaar', '/api/girvi', '/api/import', '/api/karigar'] },
+  khata: { port: 3003, paths: ['/api/parties', '/api/payments', '/api/udhaar', '/api/girvi', '/api/import', '/api/karigar', '/api/advances'] },
   reports: { port: 3004, paths: ['/api/dashboard', '/api/reports', '/api/audit', '/api/search'] },
   ai: { port: 3005, paths: ['/api/ai'] },
 };

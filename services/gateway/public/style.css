@@ -344,3 +344,59 @@ a.pill, button.pill { text-decoration: none; color: inherit; background: transpa
 .rep-select { display: none; }
 @media (max-width: 640px) { .rep-pick .rep-grp { display: none; } .rep-select { display: block; } } /* phone: one dropdown instead of 15 buttons */
 @media print { .rep-sum div { border-color: #999; } }
+
+/* ---------- Grahak profile (party page + right side of the udhaar page) ---------- */
+.prof-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; align-items: center; }
+.prof-head .who { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.prof-head .pname { font-size: 24px; margin: 0 0 2px; overflow-wrap: anywhere; }
+.prof-head .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; } .prof-head .tags:empty { display: none; }
+.avatar { flex: 0 0 auto; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: var(--stone); color: #12394A; font: 700 20px var(--head); }
+.bal { text-align: right; } .bal span { display: block; font-size: 13px; color: var(--muted); }
+.bal b { font: 700 30px var(--head); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bal.due b { color: var(--accent); } .bal.plus b { color: var(--ok); }
+.prof-head .acts { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--rule); }
+.prof-head .acts .btn.small { min-height: 38px; padding: 8px 18px; font-size: 14px; } /* WhatsApp same size as its neighbours */
+.pk { margin-bottom: 16px; } .pk .kpi b { font-size: 20px; }
+.ptabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--rule); margin-bottom: 14px; scrollbar-width: thin; }
+.ptab { flex: 0 0 auto; background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; font: 600 14px var(--font); color: var(--muted); cursor: pointer; min-height: 44px; }
+.ptab b { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--stone); color: #12394A; font-size: 11.5px; }
+.ptab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.ptab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ppanel .doc { margin: 0; }
+
+/* ---------- Udhaar page: list on the left, the chosen grahak on the right ---------- */
+.udh2 { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; align-items: start; }
+.ulist { position: sticky; top: 84px; max-height: calc(100vh - 100px); display: flex; flex-direction: column; }
+.ulist .toolbar { gap: 6px; } .ulist .pill { min-height: 34px; padding: 4px 10px; font-size: 13px; }
+.ucards { overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
+.ucard { border: 1px solid var(--rule); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+.ucard:hover { border-color: var(--ink); }
+.ucard.on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--highlight) 10%, var(--card)); }
+.uc-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.uc-top a { text-decoration: none; overflow-wrap: anywhere; } .uc-top .num { color: var(--accent); }
+.uc-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.uc-act { margin-top: 8px; }
+.uempty { min-height: 240px; }
+.only-narrow { display: none; margin-bottom: 12px; }
+@media (max-width: 1099px) {
+  .udh2 { grid-template-columns: minmax(0, 1fr); }
+  .ulist { position: static; max-height: none; }
+  .udh2:not(.has-sel) .udetail { display: none; } /* phone/tablet: list first, profile on its own screen */
+  .udh2.has-sel .ulist, .ukpi.has-sel { display: none; }
+  .only-narrow { display: inline-flex; }
+}
+@media (max-width: 640px) {
+  .prof-head { grid-template-columns: minmax(0, 1fr); }
+  .bal { text-align: left; }
+  .prof-head .acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prof-head .acts > *, .prof-head .acts .btn.small { width: 100%; padding-left: 8px; padding-right: 8px; font-size: 15px; min-height: 44px; }
+  .prof-head .acts .btn.primary { grid-column: 1 / -1; }
+  .pk { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .pk .kpi { padding: 12px; } .pk .kpi b { font-size: 17px; }
+  .prof-head .pname { font-size: 21px; } .avatar { width: 44px; height: 44px; font-size: 17px; } .bal b { font-size: 26px; }
+}
+/* bill form: rate fix tick on a line */
+.fixchk { display: flex; gap: 6px; align-items: center; margin: 4px 0 0; font-size: 12.5px; color: var(--ink); font-weight: 600; }
+.fixchk { white-space: nowrap; } table.lines .fixchk input, .fixchk input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.fixrate { display: block; padding: 6px; border-radius: 8px; background: color-mix(in srgb, var(--highlight) 35%, transparent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.advcard { border-color: var(--highlight); }
+@media print { .ukpi, .ptabs, .udh2 .ulist { display: none !important; } .udh2 { display: block; } .ppanel.card { border: 0; padding: 0; } }

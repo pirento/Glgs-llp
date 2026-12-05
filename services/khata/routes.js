@@ -1,10 +1,10 @@
 // Khata service: parties, payments (jama / diya), udhaar list and follow-up diary,
 // purani girvi (interest, jama, chhudana, neelam), bulk import, and the karigar (goldsmith) khata.
 import express from 'express';
-import { q, one, pool, tx, audit, getSettings } from '../../shared/db.js';
-import { aging, girviInterest, toPaise, toMg, toBp, karigarBalance } from '../../shared/calc.js';
+import { q, one, pool, tx, audit, getSettings, nextNumber, rateMap } from '../../shared/db.js';
+import { aging, girviInterest, toPaise, toMg, toBp, karigarBalance, fyLabel, GOLD_PURITIES, SILVER_PURITIES } from '../../shared/calc.js';
 import { h, bad, owner, todayIST, addDays, MODES_IN, MOBILE, sureDelete } from '../../shared/http.js';
-import { upsertParty, openBills, cashToday, udhaarList } from '../../shared/khata.js';
+import { upsertParty, openBills, cashToday, udhaarList, advanceState } from '../../shared/khata.js';
 import { importRows, importTemplate } from './importer.js';
 
 const r = express.Router();
@@ -25,7 +25,11 @@ r.get('/api/parties/:id', h(async (req, res) => {
   const rows = await q('SELECT * FROM ledger WHERE party_id=? ORDER BY date, id', [p.id]);
   let bal = 0; for (const r of rows) { bal += Number(r.debit) - Number(r.credit); r.balance = bal; }
   const bills = await openBills(p.id);
-  res.json({ party: p, ledger: rows, balance: bal, aging: aging(rows.map(r => ({ ...r, debit: Number(r.debit), credit: Number(r.credit) })), todayIST()), openBills: bills });
+  // Profile: every bill / quotation of the party and its advances (with what is left).
+  const allBills = await q(`SELECT id, kind, number, date, total, payable, udhaar, due_date, status FROM invoices WHERE party_id=? ORDER BY id DESC LIMIT 300`, [p.id]);
+  const advances = [];
+  for (const a of await q('SELECT id FROM advances WHERE party_id=? ORDER BY id DESC', [p.id])) advances.push(await advanceState(a.id));
+  res.json({ party: p, ledger: rows, balance: bal, aging: aging(rows.map(r => ({ ...r, debit: Number(r.debit), credit: Number(r.credit) })), todayIST()), openBills: bills, bills: allBills, advances });
 }));
 
 // Owner: correct a party's name, mobile, address, GSTIN, PAN. Old bills keep the details printed on them.
@@ -341,6 +345,128 @@ r.post('/api/karigar/txn/:id/cancel', owner, h(async (req, res) => {
     await q('UPDATE karigar_txn SET cancelled=1, note=CONCAT(note, ?) WHERE id=?', [` | Hataya: ${reason}`.slice(0, 250), t.id], c);
     if (t.payment_id) await q('UPDATE payments SET cancelled=1 WHERE id=?', [t.payment_id], c);
     await audit(req.user.id, 'karigar_txn_cancel', 'karigar', t.karigar_id, { txn: t.id, reason }, c);
+  });
+  res.json({ ok: true });
+}));
+
+// ---------------- Advance (jama) and rate fix ----------------
+// Customer gives money now; optionally the rate of some grams of gold / chandi is fixed today for a later bill.
+// The money is a payment + a khata credit (so the party balance is right); bills use it through advance_uses.
+async function checkAdvance(b, user) {
+  const amount = toPaise(b.amount);
+  if (!(amount > 0)) throw bad('Advance ki rakam sahi bharo');
+  if (!MODES_IN.includes(b.mode)) throw bad('Mode galat hai');
+  const out = { amount, mode: b.mode, metal: null, purity: null, rate: null, weight_mg: 0, valid_till: b.valid_till || null, note: String(b.note || '').trim().slice(0, 250) };
+  if (out.valid_till && !/^\d{4}-\d{2}-\d{2}$/.test(out.valid_till)) throw bad('Kab tak ki tareekh galat hai');
+  if (b.fix) { // rate fix
+    if (!['gold', 'silver'].includes(b.metal)) throw bad('Rate fix: metal chuno');
+    if (!(b.metal === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).includes(b.purity)) throw bad('Rate fix: purity chuno');
+    const board = (await rateMap())[b.metal]?.[b.purity];
+    const rate = user.role === 'owner' && b.rate ? toPaise(b.rate) : board; // only the owner may fix a rate other than today's board
+    if (!(rate > 0)) throw bad(`${b.metal} ${b.purity} ka aaj ka rate board par nahi hai`);
+    // Grams booked: as typed, else what the money buys at that rate.
+    const mg = b.weight ? toMg(b.weight) : Math.floor(amount * 1000 / rate);
+    if (!(mg > 0)) throw bad('Rate fix: kitne gram ka rate fix hai, bharo');
+    Object.assign(out, { metal: b.metal, purity: b.purity, rate, weight_mg: mg });
+  }
+  return out;
+}
+
+r.get('/api/advances', h(async (req, res) => {
+  const s = `%${req.query.q || ''}%`, status = req.query.status || 'chalu';
+  const ids = await q(`SELECT a.id FROM advances a JOIN parties p ON p.id=a.party_id WHERE a.number LIKE ? OR p.name LIKE ? OR p.mobile LIKE ? ORDER BY a.id DESC LIMIT 500`, [s, s, s]);
+  const list = [];
+  // ?except=<bill id>: a bill being edited sees its advance as if that bill had not used it yet
+  const exceptInvoice = Number(req.query.except) || 0;
+  for (const { id } of ids) { const a = await advanceState(id, undefined, { exceptInvoice }); if (status === 'sab' || a.status === status) list.push(a); }
+  // ?mobile=: the bill form asks which advances this customer can use
+  res.json(req.query.mobile ? list.filter(a => a.mobile === req.query.mobile) : list);
+}));
+
+r.get('/api/advances/:id', h(async (req, res) => {
+  const a = await advanceState(req.params.id);
+  if (!a) throw bad('Advance nahi mila', 404);
+  a.uses = await q(`SELECT u.*, i.number, i.status bill_status FROM advance_uses u JOIN invoices i ON i.id=u.invoice_id WHERE u.advance_id=? ORDER BY u.id`, [a.id]);
+  a.party = await one('SELECT * FROM parties WHERE id=?', [a.party_id]);
+  res.json(a);
+}));
+
+r.post('/api/advances', h(async (req, res) => {
+  const d = await checkAdvance(req.body, req.user), settings = await getSettings();
+  const out = await tx(async c => {
+    const partyId = await upsertParty(req.body.customer || {}, c);
+    const date = todayIST();
+    if (d.mode === 'cash' && d.amount + await cashToday(c, partyId, null, date) >= settings.rules.cash_limit)
+      throw bad('Ek aadmi se ek din mein ₹2 lakh ya zyada cash nahi le sakte (269ST). Baaki UPI/bank se lo.');
+    const number = await nextNumber(c, `AD/${fyLabel(date)}`);
+    const pay = await q('INSERT INTO payments (date, party_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?)',
+      [date, partyId, 'in', d.mode, d.amount, `${number} advance`, req.user.id], c);
+    const ins = await q(`INSERT INTO advances (number, date, party_id, amount, mode, payment_id, metal, purity, rate, weight_mg, valid_till, note, user_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [number, date, partyId, d.amount, d.mode, pay.insertId, d.metal, d.purity, d.rate, d.weight_mg, d.valid_till, d.note, req.user.id], c);
+    await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, credit, note, user_id) VALUES (?,?,?,?,?,?,?)',
+      [date, partyId, 'advance', number, d.amount, `${d.mode}${d.rate ? ` · rate fix ${d.purity} ₹${(d.rate / 100).toFixed(2)}/g` : ''}${d.note ? ' · ' + d.note : ''}`, req.user.id], c);
+    await audit(req.user.id, 'advance_create', 'advance', number, { party: partyId, ...d }, c);
+    return { id: ins.insertId, number };
+  });
+  res.json(out);
+}));
+
+// Owner: correct an advance any day. Money, mode and rate only while no bill has used it; note and date-limit always.
+r.put('/api/advances/:id', owner, h(async (req, res) => {
+  await tx(async c => {
+    const a = await advanceState(req.params.id, c, { lock: true });
+    if (!a) throw bad('Advance nahi mila', 404);
+    if (a.refund_date) throw bad('Wapas ho chuka advance nahi badlega');
+    const note = String(req.body.note || '').trim().slice(0, 250), valid = req.body.valid_till || null;
+    if (a.used || a.used_mg) { // only the note and the date-limit
+      await q('UPDATE advances SET note=?, valid_till=?, edited_at=NOW(), edited_by=? WHERE id=?', [note, valid, req.user.id, a.id], c);
+    } else {
+      const d = await checkAdvance(req.body, req.user);
+      await q(`UPDATE advances SET amount=?, mode=?, metal=?, purity=?, rate=?, weight_mg=?, valid_till=?, note=?, edited_at=NOW(), edited_by=? WHERE id=?`,
+        [d.amount, d.mode, d.metal, d.purity, d.rate, d.weight_mg, d.valid_till, d.note, req.user.id, a.id], c);
+      await q('UPDATE payments SET mode=?, amount=? WHERE id=?', [d.mode, d.amount, a.payment_id], c);
+      await q(`UPDATE ledger SET credit=?, note=? WHERE ref_type='advance' AND ref_no=? AND credit>0`,
+        [d.amount, `${d.mode}${d.rate ? ` · rate fix ${d.purity} ₹${(d.rate / 100).toFixed(2)}/g` : ''}${d.note ? ' · ' + d.note : ''}`, a.number], c);
+    }
+    await audit(req.user.id, 'advance_edit', 'advance', a.number, { before: a, after: req.body }, c);
+  });
+  res.json({ ok: true });
+}));
+
+// Give back what is left of an advance (closes it; rate-fixed grams end too).
+r.post('/api/advances/:id/refund', owner, h(async (req, res) => {
+  if (!MODES_IN.includes(req.body.mode)) throw bad('Mode galat hai');
+  await tx(async c => {
+    const a = await advanceState(req.params.id, c, { lock: true });
+    if (!a) throw bad('Advance nahi mila', 404);
+    if (a.refund_date) throw bad('Ye advance pehle hi wapas ho chuka hai');
+    const date = todayIST(), amt = Math.max(0, a.left);
+    let payId = null;
+    if (amt) {
+      payId = (await q('INSERT INTO payments (date, party_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?)',
+        [date, a.party_id, 'out', req.body.mode, amt, `${a.number} advance wapas`, req.user.id], c)).insertId;
+      await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, debit, note, user_id) VALUES (?,?,?,?,?,?,?)',
+        [date, a.party_id, 'advance', a.number, amt, `Advance wapas · ${req.body.mode}`, req.user.id], c);
+    }
+    await q('UPDATE advances SET refunded=?, refund_mode=?, refund_payment_id=?, refund_date=? WHERE id=?', [amt, req.body.mode, payId, date, a.id], c);
+    await audit(req.user.id, 'advance_refund', 'advance', a.number, { amount: amt, mode: req.body.mode }, c);
+  });
+  res.json({ ok: true });
+}));
+
+// Owner: delete an advance made by mistake (DELETE typed), only while no bill has used it and nothing was given back.
+r.delete('/api/advances/:id', owner, h(async (req, res) => {
+  sureDelete(req.body);
+  await tx(async c => {
+    const a = await advanceState(req.params.id, c, { lock: true });
+    if (!a) throw bad('Advance nahi mila', 404);
+    const uses = await one('SELECT COUNT(*) n FROM advance_uses WHERE advance_id=?', [a.id], c);
+    if (Number(uses.n)) throw bad('Is advance ko bill mein lagaya gaya hai. Pehle us bill se advance hatao.');
+    if (a.refund_date) throw bad('Wapas ho chuka advance delete nahi hoga');
+    await q('DELETE FROM payments WHERE id=?', [a.payment_id], c);
+    await q(`DELETE FROM ledger WHERE ref_type='advance' AND ref_no=?`, [a.number], c);
+    await q('DELETE FROM advances WHERE id=?', [a.id], c);
+    await audit(req.user.id, 'advance_delete', 'advance', a.number, a, c);
   });
   res.json({ ok: true });
 }));

@@ -139,3 +139,20 @@ CREATE TABLE IF NOT EXISTS karigar_txn (
   note VARCHAR(255) DEFAULT '', cancelled TINYINT NOT NULL DEFAULT 0, user_id INT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (karigar_id)
 );
+
+-- Advance (jama) from a customer, optionally with the gold / silver rate fixed for some grams (rate booking).
+-- The money is a payment (payment_id) + a party khata credit; bills use it through advance_uses.
+CREATE TABLE IF NOT EXISTS advances (
+  id INT AUTO_INCREMENT PRIMARY KEY, number VARCHAR(30) NOT NULL UNIQUE, date DATE NOT NULL, party_id INT NOT NULL,
+  amount BIGINT NOT NULL, mode VARCHAR(12) NOT NULL, payment_id INT NULL,
+  metal ENUM('gold','silver') NULL, purity VARCHAR(6) NULL, rate BIGINT NULL, weight_mg INT NOT NULL DEFAULT 0, valid_till DATE NULL,
+  refunded BIGINT NOT NULL DEFAULT 0, refund_mode VARCHAR(12) DEFAULT '', refund_payment_id INT NULL, refund_date DATE NULL,
+  note VARCHAR(255) DEFAULT '', user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  edited_at DATETIME NULL, edited_by INT NULL, INDEX (party_id)
+);
+-- Money (and rate-fixed grams) of an advance used in a bill. Written and removed together with the bill's own entries.
+CREATE TABLE IF NOT EXISTS advance_uses (
+  id INT AUTO_INCREMENT PRIMARY KEY, advance_id INT NOT NULL, invoice_id INT NOT NULL, date DATE NOT NULL,
+  amount BIGINT NOT NULL DEFAULT 0, fixed_mg INT NOT NULL DEFAULT 0, cancelled TINYINT NOT NULL DEFAULT 0,
+  INDEX (advance_id), INDEX (invoice_id)
+);

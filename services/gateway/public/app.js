@@ -72,14 +72,18 @@ function flash(el, msg, ok) { el.textContent = msg; el.className = ok ? 'msg-ok'
 const routes = [
   [/^\/$/, dashboard], [/^\/rates$/, rates], [/^\/new\/(invoice|quotation)$/, billForm], [/^\/new\/purchase$/, purchaseForm],
   [/^\/bills\/(invoice|quotation)$/, billList], [/^\/bill\/(\d+)$/, billView], [/^\/purchases$/, purchaseList], [/^\/purchase\/(\d+)$/, purchaseView],
-  [/^\/parties$/, parties], [/^\/party\/(\d+)$/, partyView], [/^\/udhaar$/, udhaar], [/^\/girvi$/, girvi], [/^\/girvi\/(\d+)$/, girviView], [/^\/reports$/, reports],
+  [/^\/parties$/, parties], [/^\/party\/(\d+)$/, partyView], [/^\/udhaar$/, udhaar], [/^\/girvi$/, girvi], [/^\/girvi\/(\d+)$/, girviView], [/^\/reports(?:\/(\w+))?$/, reports], [/^\/search\/(.+)$/, searchPage],
   [/^\/stock$/, stockView], [/^\/labels\/([\d,]+)$/, labelsView], [/^\/karigar$/, karigarList], [/^\/karigar\/(\d+)$/, karigarView], [/^\/import$/, importView], [/^\/settings$/, settings], [/^\/users$/, users], [/^\/audit$/, auditView], [/^\/ai$/, aiView], [/^\/backup$/, backupView],
 ];
+let PARAMS = new URLSearchParams(); // filters after ? in the address, for the current page
 // Detail page path prefix -> the menu item that should stay highlighted.
-const NAV_PARENT = { '/bill/': '/bills/invoice', '/purchase/': '/purchases', '/party/': '/parties', '/girvi/': '/girvi', '/karigar/': '/karigar', '/labels/': '/stock' };
+const NAV_PARENT = { '/reports/': '/reports', '/bill/': '/bills/invoice', '/purchase/': '/purchases', '/party/': '/parties', '/girvi/': '/girvi', '/karigar/': '/karigar', '/labels/': '/stock' };
 // Draw the page for the current address. Runs on every address change.
 async function route() {
-  const path = location.hash.slice(1) || '/';
+  // "#/reports/bills?from=...&q=..." -> path "/reports/bills", filters in PARAMS
+  const [path, query = ''] = (location.hash.slice(1) || '/').split('?');
+  PARAMS = new URLSearchParams(query);
+  closeSearch();
   document.body.classList.remove('thermal');
   main.oninput = main.onchange = main.onclick = null;
   document.querySelector('.side').classList.remove('open'); document.getElementById('menu').setAttribute('aria-expanded', 'false');
@@ -826,25 +830,80 @@ refreshBadge();
 }
 
 // ---------------- reports ----------------
-const REPORTS = { daybook: 'Day book', cashbook: 'Cash book / bank book', sales: 'Sale (gold/chandi)', oldgold: 'Purana gold/chandi', udhaar: 'Udhaar',
-  gst: 'GST (GSTR-1 / 3B)', quotations: 'Quotation', cancelled: 'Cancel bills', staff: 'Staff-wise sale', girvi: 'Girvi', stock: 'Stock (dukaan mein)' };
-// Reports page: pick a report and dates, see it, download CSV for Excel.
-async function reports() {
-  const t = today(), first = t.slice(0, 8) + '01';
-  main.innerHTML = top('Reports') + `<form id="rf" class="card row noprint"><div><label for="rn">Report</label><select id="rn" name="name">${Object.entries(REPORTS).map(([k, v]) => opt(k, v)).join('')}</select></div>
-    <div><label for="rfrom">Se</label><input id="rfrom" type="date" name="from" value="${first}"></div><div><label for="rto">Tak</label><input id="rto" type="date" name="to" value="${t}"></div>
-    <button class="btn primary" style="flex:0 0 auto">Dikhao</button><button type="button" class="btn" id="csv" style="flex:0 0 auto">Excel</button><button type="button" class="btn dark" style="flex:0 0 auto" onclick="print()">PDF</button></form><div id="rout"></div>`;
+// Date shortcuts for the filter. Financial year starts on 1 April.
+function datePresets() {
+  const t = today(), d = n => new Date(Date.parse(t) + n * 864e5).toISOString().slice(0, 10);
+  const [y, m] = t.split('-').map(Number), monthStart = t.slice(0, 8) + '01';
+  const prevMonthEnd = d(-Number(t.slice(8, 10))), fyY = m >= 4 ? y : y - 1;
+  const weekStart = d(-((new Date(t).getUTCDay() + 6) % 7)); // Monday
+  return [['Aaj', t, t], ['Kal', d(-1), d(-1)], ['Ye hafta', weekStart, t], ['Ye mahina', monthStart, t],
+    ['Pichhla mahina', prevMonthEnd.slice(0, 8) + '01', prevMonthEnd], ['Ye saal (FY)', `${fyY}-04-01`, t], ['Pichhla FY', `${fyY - 1}-04-01`, `${fyY}-03-31`]];
+}
+const isMoney = c => /^-?₹?[\d,]+\.\d{2,3}( g)?$/.test(String(c)); // numbers go to the right
+
+// Reports page. Everything chosen (report + filters) is kept in the address, e.g.
+// #/reports/bills?from=2026-12-01&to=2026-12-31&q=ram&status=udhaar - so Back works and a link can be saved.
+async function reports(name = 'daybook') {
+  const { reports: LIST, staff } = await api('/api/reports');
+  const meta = LIST.find(r => r.name === name) || LIST[0];
+  const has = f => meta.filters.includes(f);
+  const p = k => PARAMS.get(k) || '';
+  const t = today(), from = p('from') || t.slice(0, 8) + '01', to = p('to') || t;
+  const groups = [...new Set(LIST.map(r => r.group))];
+  const link = (n, extra = {}) => '#/reports/' + n + '?' + new URLSearchParams(Object.fromEntries(Object.entries({ from, to, ...extra }).filter(([, v]) => v)));
+
+  main.innerHTML = top('Reports', `<button class="btn" id="csv">Excel download</button><button class="btn dark" onclick="print()">Print / PDF</button>`) + `
+    <div class="card noprint rep-pick"><h2>Kaunsi report</h2>
+      <select class="rep-select" aria-label="Kaunsi report" onchange="location.hash = this.value">${groups.map(g => `<optgroup label="${esc(g)}">${LIST.filter(r => r.group === g).map(r =>
+        `<option value="${esc(link(r.name))}" ${r.name === meta.name ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</optgroup>`).join('')}</select>
+      ${groups.map(g => `<div class="rep-grp"><span>${esc(g)}</span><div class="toolbar">${LIST.filter(r => r.group === g).map(r =>
+        `<a class="pill ${r.name === meta.name ? 'on' : ''}" href="${link(r.name)}" title="${esc(r.about)}"${r.name === meta.name ? ' aria-current="page"' : ''}>${esc(r.title)}</a>`).join('')}</div></div>`).join('')}
+    </div>
+    <form id="rf" class="card noprint"><h2>${esc(meta.title)} <small class="muted" style="font:400 14px var(--font)">· ${esc(meta.about)}</small></h2>
+      ${has('date') ? `<div class="toolbar" style="margin-bottom:10px">${datePresets().map(([l, a, b]) => `<button type="button" class="pill ${a === from && b === to ? 'on' : ''}" data-from="${a}" data-to="${b}">${l}</button>`).join('')}</div>` : ''}
+      <div class="row">
+        ${has('date') ? `<div><label for="rfrom">Se</label><input id="rfrom" type="date" name="from" value="${from}"></div><div><label for="rto">Tak</label><input id="rto" type="date" name="to" value="${to}"></div>` : ''}
+        ${has('q') ? `<div><label for="rq">Naam / mobile / bill no.</label><input id="rq" name="q" type="search" value="${esc(p('q'))}"></div>` : ''}
+        ${has('mode') ? `<div><label for="rmode">Mode</label><select id="rmode" name="mode">${opt('', 'Sab mode')}${MODES.map(m => opt(m, MODE_NAME[m], p('mode'))).join('')}</select></div>` : ''}
+        ${has('metal') ? `<div><label for="rmetal">Metal</label><select id="rmetal" name="metal">${opt('', 'Gold + chandi')}${opt('gold', 'Gold', p('metal'))}${opt('silver', 'Chandi', p('metal'))}</select></div>` : ''}
+        ${has('staff') ? `<div><label for="rstaff">Staff</label><select id="rstaff" name="staff">${opt('', 'Sab staff')}${staff.map(u => opt(u.id, u.name || 'User ' + u.id, p('staff'))).join('')}</select></div>` : ''}
+        ${has('status') ? `<div><label for="rstatus">Kaunse</label><select id="rstatus" name="status">${meta.statuses.map(([v, l]) => opt(v, l, PARAMS.has('status') ? p('status') : meta.statuses[0][0])).join('')}</select></div>` : ''}
+        <button class="btn primary" style="flex:0 0 auto">Dikhao</button><a class="btn" style="flex:0 0 auto" href="#/reports/${meta.name}">Saaf karo</a>
+      </div></form>
+    <div id="rout"><p class="muted">Report ban rahi hai…</p></div>`;
+
+  // Apply = put the filters in the address; route() then draws the page again with them.
   const rf = document.getElementById('rf');
-  const run = async () => {
-    const qs = new URLSearchParams(form(rf)); const name = qs.get('name'); qs.delete('name');
-    document.getElementById('csv').dataset.dl = `/api/reports/${name}?${qs}&format=csv`;
-    const r = await api(`/api/reports/${name}?${qs}`);
-    document.getElementById('rout').innerHTML = `<div class="doc" style="max-width:none"><h1>${esc(r.title)}</h1><p>${esc(r.from)} se ${esc(r.to)}</p>
-      ${r.sections.map(s => `${s.title ? `<div class="sec">${esc(s.title)}</div>` : ''}${table(s.columns, s.rows.map(row => `<tr>${row.map(c => `<td class="${/^-?[\d,]+\.\d{2,3}$/.test(c) ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`)
-        .concat(s.total ? [`<tr class="total">${s.total.map(c => `<td class="${/^-?[\d,]+\.\d{2,3}$/.test(c) ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`] : []))}`).join('')}</div>`;
+  const go = () => { const f = Object.fromEntries(Object.entries(form(rf)).filter(([, v]) => v)); location.hash = '#/reports/' + meta.name + '?' + new URLSearchParams(f); };
+  rf.onsubmit = e => { e.preventDefault(); go(); };
+  rf.onclick = e => { const b = e.target.closest('[data-from]'); if (!b) return; rf.from.value = b.dataset.from; rf.to.value = b.dataset.to; go(); };
+  rf.onchange = e => { if (e.target.tagName === 'SELECT') go(); }; // dropdowns apply at once
+
+  const qs = new URLSearchParams(Object.fromEntries([...PARAMS].filter(([, v]) => v)));
+  if (has('date')) { qs.set('from', from); qs.set('to', to); }
+  document.getElementById('csv').onclick = () => download(`/api/reports/${meta.name}?${qs}&format=csv`).catch(x => alert(x.message));
+  const r = await api(`/api/reports/${meta.name}?${qs}`);
+
+  // Which filters are on, in words, printed under the title (so a printed report says what it shows).
+  const on = [p('q') && `"${p('q')}"`, p('mode') && MODE_NAME[p('mode')], p('metal') && (p('metal') === 'gold' ? 'Gold' : 'Chandi'),
+    p('staff') && 'Staff: ' + (staff.find(u => String(u.id) === p('staff'))?.name || ''),
+    has('status') && meta.statuses.find(([v]) => v === (PARAMS.has('status') ? p('status') : meta.statuses[0][0]))?.[1]].filter(Boolean);
+  const cellHtml = (c, i, href) => `<td class="${isMoney(c) ? 'n' : ''}">${i === 0 && href ? `<a href="${href}">${esc(c)}</a>` : esc(c)}</td>`;
+  const rows = r.sections.reduce((n, s) => n + s.rows.length, 0);
+  document.getElementById('rout').innerHTML = `<div class="doc rep" style="max-width:none">
+      <div class="rep-head"><div><h1>${esc(r.title)}</h1><p>${esc(S.shop.name)}${r.dated ? ` · ${dmy(r.from)} se ${dmy(r.to)}` : ` · ${dmy(t)} tak`}${on.length ? ' · ' + on.map(esc).join(' · ') : ''}</p></div>
+        <div class="noprint"><label for="rfind" class="muted" style="font-size:12px">Is report mein dhoondo</label><input id="rfind" type="search" placeholder="koi bhi shabd / number"></div></div>
+      ${r.summary.length ? `<div class="rep-sum">${r.summary.map(([l, v]) => `<div><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
+      ${rows ? '' : '<p class="muted">Is filter mein kuch nahi mila. Tareekh ya filter badal kar dekho.</p>'}
+      ${r.sections.map(s => `${s.title ? `<div class="sec">${esc(s.title)} <small class="muted">(${s.rows.length})</small></div>` : ''}${table(s.columns,
+        s.rows.map((row, ri) => `<tr>${row.map((c, i) => cellHtml(c, i, s.links?.[ri])).join('')}</tr>`)
+          .concat(s.total ? [`<tr class="total">${s.total.map(c => `<td class="${isMoney(c) ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`] : []), { empty: 'Kuch nahi' })}`).join('')}
+    </div>`;
+  // Quick find inside the shown report: hides rows that do not have the typed text (totals stay).
+  document.getElementById('rfind').oninput = e => {
+    const v = e.target.value.trim().toLowerCase();
+    document.querySelectorAll('#rout tbody tr:not(.total)').forEach(tr => { tr.hidden = !!v && !tr.textContent.toLowerCase().includes(v); });
   };
-  rf.onsubmit = e => { e.preventDefault(); run().catch(x => { document.getElementById('rout').innerHTML = `<p class="err">${esc(x.message)}</p>`; }); };
-  await run();
 }
 
 // ---------------- stock register ----------------
@@ -1159,6 +1218,72 @@ async function aiView() {
       } else wait.textContent = r.reply;
     } catch (x) { wait.textContent = x.message; }
   };
+}
+
+// ---------------- search (top bar, every page) ----------------
+// Type 2+ letters: a drop-down shows matches from bills, quotations, parties, vouchers, girvi, stock, karigar.
+// Enter (or "Sab dekho") opens the full results page. "/" anywhere jumps to the box, Esc closes it.
+const gsq = document.getElementById('gsq'), gsr = document.getElementById('gsr');
+// Bold the typed text inside a result (text is made safe first).
+const mark = (text, q) => { const t = esc(text); const k = esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return k ? t.replace(new RegExp(k, 'gi'), m => `<mark>${m}</mark>`) : t; };
+const STATUS_TAG = st => st && !['active', 'in', 'chalu'].includes(st) ? ` <span class="tag">${esc(st)}</span>` : '';
+// One result -> { href, title, sub, right }
+const RESULT = {
+  bill: b => ({ href: `#/bill/${b.id}`, title: `${b.number} · ${b.customer_name || 'Cash'}`, sub: `${dmy(b.date)} · ${b.mobile || ''}`, right: `₹${M(b.total)}${Number(b.udhaar) && b.status === 'active' ? ' <span class="tag bad">udhaar</span>' : ''}${STATUS_TAG(b.status)}` }),
+  quotation: b => RESULT.bill(b),
+  party: x => ({ href: `#/party/${x.id}`, title: x.name, sub: `${x.mobile}${x.address ? ' · ' + x.address : ''}`, right: Number(x.balance) > 0 ? `<span class="tag bad">₹${M(x.balance)} lena</span>` : Number(x.balance) < 0 ? `₹${M(-x.balance)} dena` : '' }),
+  purchase: x => ({ href: `#/purchase/${x.id}`, title: `${x.number} · ${x.name}`, sub: `${dmy(x.date)} · ${x.mobile}`, right: `₹${M(x.total)}${STATUS_TAG(x.status)}` }),
+  girvi: g => ({ href: `#/girvi/${g.id}`, title: `${g.old_no} · ${g.name}`, sub: `${g.item} · ${g.mobile || ''}`, right: `₹${M(g.principal)}${STATUS_TAG(g.status)}` }),
+  stock: x => ({ href: x.invoice_id ? `#/bill/${x.invoice_id}` : '#/stock', sq: x.invoice_id ? '' : `status=${x.status}&q=${x.huid || x.item}`, title: `${x.huid || '—'} · ${x.item}`, sub: `${x.metal === 'gold' ? 'Gold' : 'Chandi'} ${x.purity} · ${W(x.net_mg)} g`, right: STATUS_TAG(x.status) || '<span class="tag ok">dukaan mein</span>' }),
+  karigar: k => ({ href: `#/karigar/${k.id}`, title: k.name, sub: k.mobile, right: '' }),
+};
+const resultLink = (kind, row, q) => {
+  const r = RESULT[kind](row);
+  return `<a class="gs-item" href="${r.href}"${r.sq ? ` data-sq="${esc(r.sq)}"` : ''}><span><b>${mark(r.title, q)}</b><small>${mark(r.sub, q)}</small></span><span class="gs-right">${r.right}</span></a>`;
+};
+function closeSearch() { gsr.hidden = true; gsq.setAttribute('aria-expanded', 'false'); }
+let searchTimer = 0, searchSeq = 0;
+gsq.oninput = () => {
+  clearTimeout(searchTimer);
+  const q = gsq.value.trim();
+  if (q.length < 2) return closeSearch();
+  searchTimer = setTimeout(async () => {
+    const seq = ++searchSeq; // ignore answers that come back after a newer search
+    const d = await api('/api/search?q=' + encodeURIComponent(q)).catch(x => ({ groups: [], error: x.message }));
+    if (seq !== searchSeq) return;
+    gsr.innerHTML = d.groups.length ? d.groups.map(g => `<div class="gs-grp">${esc(g.title)}</div>${g.rows.map(r => resultLink(g.kind, r, q)).join('')}`).join('') +
+      `<a class="gs-all" href="#/search/${encodeURIComponent(q)}">Sab results dekho (Enter) →</a>` : `<p class="gs-none">${esc(d.error || `"${q}" se kuch nahi mila`)}</p>`;
+    gsr.hidden = false; gsq.setAttribute('aria-expanded', 'true');
+  }, 250);
+};
+document.getElementById('gs').onsubmit = e => { e.preventDefault(); const q = gsq.value.trim(); if (q.length >= 2) location.hash = '#/search/' + encodeURIComponent(q); };
+// Arrow keys move through the results, Esc closes.
+document.getElementById('gs').parentElement.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeSearch(); gsq.focus(); return; }
+  if (!['ArrowDown', 'ArrowUp'].includes(e.key) || gsr.hidden) return;
+  const items = [...gsr.querySelectorAll('a')], i = items.indexOf(document.activeElement);
+  e.preventDefault();
+  (items[e.key === 'ArrowDown' ? Math.min(i + 1, items.length - 1) : i - 1] || gsq).focus();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && !e.target.closest('input, textarea, select, [contenteditable]')) { e.preventDefault(); gsq.focus(); gsq.select(); }
+});
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-sq]'); if (a) sessionStorage.setItem('sq', a.dataset.sq); // stock page opens with this search
+  if (a || e.target.closest('.gs-item, .gs-all')) { gsq.value = ''; closeSearch(); }
+  else if (!e.target.closest('.topbar')) closeSearch();
+});
+
+// Full results page: up to 50 of each kind.
+async function searchPage(raw) {
+  const q = decodeURIComponent(raw);
+  gsq.value = q;
+  const d = await api('/api/search?all=1&q=' + encodeURIComponent(q));
+  const n = d.groups.reduce((s, g) => s + g.rows.length, 0);
+  main.innerHTML = top(`"${q}" ke results`) + (n ? `<p class="muted">${n} mile. Kisi par click karke kholo.</p>
+    <div class="grid g2" style="align-items:start">${d.groups.map(g => `<div class="card"><h2>${esc(g.title)} <small class="muted">(${g.rows.length}${g.rows.length === 50 ? '+' : ''})</small></h2>
+      <div class="gs-list">${g.rows.map(r => resultLink(g.kind, r, q)).join('')}</div></div>`).join('')}</div>`
+    : `<div class="card"><p>"${esc(q)}" se kuch nahi mila.</p><p class="muted">Bill number (jaise 2026/062), naam ka hissa, mobile ke kuch ank, HUID, girvi number ya bill ka ₹ amount (jaise 71173) likh kar dekho.</p></div>`);
 }
 
 // ---------------- boot ----------------

@@ -1,10 +1,10 @@
 // Reports service: dashboard numbers, all reports (screen + CSV) and the audit log.
 import express from 'express';
 import { q, one, getSettings } from '../../shared/db.js';
-import { girviInterest } from '../../shared/calc.js';
-import { h, owner, todayIST, addDays } from '../../shared/http.js';
+import { girviInterest, karigarBalance, toPaise } from '../../shared/calc.js';
+import { h, bad, owner, todayIST, addDays, MODES_IN } from '../../shared/http.js';
 import { udhaarList } from '../../shared/khata.js';
-import { runReport, toCsv } from './reports.js';
+import { runReport, toCsv, REPORT_LIST } from './reports.js';
 
 const r = express.Router();
 
@@ -37,16 +37,70 @@ r.get('/api/dashboard', h(async (req, res) => {
   });
 }));
 
+// The list of reports (for the Reports page) and the staff names for the "staff" filter.
+r.get('/api/reports', h(async (req, res) => {
+  res.json({ reports: REPORT_LIST, staff: await q('SELECT id, name FROM users ORDER BY name') });
+}));
+
+// Read and check the filters from the address. Anything unknown is ignored, never passed to SQL as-is.
+function readFilters(name, query) {
+  const DATE = /^\d{4}-\d{2}-\d{2}$/, t = todayIST();
+  let from = DATE.test(query.from) ? query.from : t, to = DATE.test(query.to) ? query.to : t;
+  if (from > to) [from, to] = [to, from];
+  const meta = REPORT_LIST.find(x => x.name === name);
+  if (!meta) throw bad('Report nahi mili', 404);
+  const statuses = (meta.statuses || []).map(x => x[0]);
+  const f = {
+    q: String(query.q || '').trim().slice(0, 60),
+    mode: MODES_IN.includes(query.mode) ? query.mode : '',
+    metal: ['gold', 'silver'].includes(query.metal) ? query.metal : '',
+    staff: Number.isInteger(Number(query.staff)) && Number(query.staff) > 0 ? Number(query.staff) : 0,
+    // a report with statuses always gets one of its own (the first is the default)
+    status: statuses.includes(query.status ?? '') ? (query.status ?? '') : (statuses[0] ?? ''),
+  };
+  return { from, to, f };
+}
+
 // Any report by name (see reports.js). ?format=csv downloads it for Excel.
 r.get('/api/reports/:name', h(async (req, res) => {
-  const from = req.query.from || todayIST(), to = req.query.to || todayIST();
-  const rep = await runReport(req.params.name, { from, to, udhaarList, girviInterest, todayIST, settings: await getSettings() });
+  const { from, to, f } = readFilters(req.params.name, req.query);
+  const rep = await runReport(req.params.name, { from, to, f, udhaarList, girviInterest, karigarBalance, todayIST, settings: await getSettings() });
   if (req.query.format === 'csv') {
+    const used = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(' · ');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${req.params.name}-${from}-${to}.csv"`);
-    return res.send('﻿' + toCsv(rep));
+    return res.send('\ufeff' + toCsv(rep, used)); // BOM so Excel shows ₹ and Hindi correctly
   }
   res.json(rep);
+}));
+
+// ---------- search everything ----------
+// One box finds bills, quotations, parties, kharid vouchers, girvi, stock pieces and karigars.
+// Matches number, name, mobile, GSTIN, HUID, item name; a plain number also matches a bill total (₹).
+// ?all=1 gives up to 50 per kind (full results page); otherwise 6 per kind (the drop-down).
+r.get('/api/search', h(async (req, res) => {
+  const text = String(req.query.q || '').trim().slice(0, 60);
+  if (text.length < 2) return res.json({ q: text, groups: [] });
+  const s = `%${text}%`, n = req.query.all ? 50 : 6;
+  const amount = /^\d+(\.\d{1,2})?$/.test(text) ? toPaise(text) : -1; // "71173" -> bills with total ₹71,173
+  const bills = kind => q(`SELECT id, number, date, customer_name, mobile, total, udhaar, status FROM invoices
+    WHERE kind=? AND (number LIKE ? OR customer_name LIKE ? OR mobile LIKE ? OR gstin LIKE ? OR pan LIKE ? OR total=? OR (LENGTH(?)=6 AND data LIKE ?))
+    ORDER BY id DESC LIMIT ${n}`, [kind, s, s, s, s, s, amount, text, s]);
+  const [inv, quo, parties, pur, girvi, stock, karigars] = await Promise.all([
+    bills('invoice'), bills('quotation'),
+    q(`SELECT p.id, p.name, p.mobile, p.address, COALESCE((SELECT SUM(debit-credit) FROM ledger l WHERE l.party_id=p.id),0) balance
+      FROM parties p WHERE p.name LIKE ? OR p.mobile LIKE ? OR p.gstin LIKE ? OR p.address LIKE ? ORDER BY p.name LIMIT ${n}`, [s, s, s, s]),
+    q(`SELECT id, number, date, name, mobile, total, status FROM purchases WHERE number LIKE ? OR name LIKE ? OR mobile LIKE ? ORDER BY id DESC LIMIT ${n}`, [s, s, s]),
+    q(`SELECT id, old_no, name, mobile, item, principal, status FROM girvi WHERE old_no LIKE ? OR name LIKE ? OR mobile LIKE ? OR item LIKE ? ORDER BY id DESC LIMIT ${n}`, [s, s, s, s]),
+    q(`SELECT id, huid, item, metal, purity, net_mg, status, invoice_id FROM stock WHERE huid LIKE ? OR item LIKE ? OR approval_name LIKE ? OR approval_mobile LIKE ? ORDER BY id DESC LIMIT ${n}`, [s, s, s, s]),
+    q(`SELECT id, name, mobile FROM karigars WHERE name LIKE ? OR mobile LIKE ? ORDER BY name LIMIT ${n}`, [s, s]),
+  ]);
+  res.json({ q: text, groups: [
+    { kind: 'bill', title: 'Bills', rows: inv }, { kind: 'quotation', title: 'Quotations', rows: quo },
+    { kind: 'party', title: 'Party / customer', rows: parties }, { kind: 'purchase', title: 'Kharid vouchers', rows: pur },
+    { kind: 'girvi', title: 'Girvi', rows: girvi }, { kind: 'stock', title: 'Stock (HUID)', rows: stock },
+    { kind: 'karigar', title: 'Karigar', rows: karigars },
+  ].filter(g => g.rows.length) });
 }));
 
 // Owner: last 500 entries of who did what.

@@ -100,6 +100,11 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
   - **Vaada**: party kahe "15 tareekh ko 5000 dunga" to Vaada likho. Us din tak wo "Aaj ka kaam" mein nahi aati; din par paisa na aaye to "Vaada toota" dikhta hai aur WhatsApp mein vaade wala message jaata hai.
   - Party page par **Udhaar diary**: har reminder, vaada aur note (kisne likha) ek jagah.
 - **Backup**: roz apne aap ek file; Owner → Backup page par "Abhi backup banao" aur Download. Data wapas laana sirf server par: `npm run restore -- backups/FILE` (pehle abhi ka backup banata hai, "RESTORE" likhne par hi chalta hai). Command se backup: `npm run backup`.
+- **Search (har page ke upar)**: bill number, customer/party ka naam, mobile, GSTIN, HUID, girvi number, saamaan ka naam ya bill ka ₹ amount (jaise 71173) likho. Bills, quotation, party (kitna lena/dena), kharid voucher, girvi, stock aur karigar sab ek saath dikhte hain; click karke kholo. Enter = poora results page. Keyboard par kahin bhi `/` dabao to search khulta hai.
+- **Reports**: 15 reports 6 hisson mein (Roz ka hisaab, Bikri, Purana gold, Khata, Maal, GST/CA). Nayi: Payment register, Bill register, Karigar baaki, Rate history.
+  - Filter: tareekh ke shortcut (Aaj, Kal, Ye hafta, Ye mahina, Pichhla mahina, Ye FY, Pichhla FY), naam/mobile/bill no., mode, gold/chandi, staff, aur report ke hisaab se (udhaar wale bill, sirf overdue, approval wala stock...). Har report mein sirf uske kaam ke filter dikhte hain.
+  - Upar bade number (kul), har bill/party/girvi number par click karke kholo, "Is report mein dhoondo" se turant chhaanto.
+  - **Excel download** (CSV, Excel mein khulta hai, filter bhi likhe hote hain) aur **Print / PDF**. Report ka link (address) save karo to wahi filter dobara khulte hain.
 - **Phone par app**: Chrome mein site kholo → menu → "Add to Home screen / Install app". iPhone: Safari → Share → Add to Home Screen.
 
 ## Abhi kya nahi hai (plan ka phase 2/3 ya baad mein)

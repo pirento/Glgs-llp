@@ -17,7 +17,7 @@ export const SERVICES = {
   settings: { port: 3001, paths: ['/api/settings', '/api/rates'] },
   billing: { port: 3002, paths: ['/api/bills', '/api/purchases', '/api/stock'] },
   khata: { port: 3003, paths: ['/api/parties', '/api/payments', '/api/udhaar', '/api/girvi', '/api/import', '/api/karigar'] },
-  reports: { port: 3004, paths: ['/api/dashboard', '/api/reports', '/api/audit'] },
+  reports: { port: 3004, paths: ['/api/dashboard', '/api/reports', '/api/audit', '/api/search'] },
   ai: { port: 3005, paths: ['/api/ai'] },
 };
 // (/api/me, /api/users and /api/backup are the gateway's own routes, see routes.js)

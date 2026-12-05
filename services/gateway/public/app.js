@@ -53,6 +53,15 @@ document.addEventListener('click', e => {
 // Short forms for saving.
 const post = (url, body) => api(url, { method: 'POST', body });
 const put = (url, body) => api(url, { method: 'PUT', body });
+const del = (url, word) => api(url, { method: 'DELETE', body: { confirm: word } });
+// Delete = two steps: a Yes/No box, then typing DELETE (the server checks the word again). Returns the word or null.
+function sureDelete(what) {
+  if (!confirm(`${what} delete karna hai?\n\nIske saath iska paisa, khata aur stock ki entry bhi hat jayegi. Ye wapas nahi aata (audit log mein copy rahegi).`)) return null;
+  const t = prompt('Dobara pakka karo: neeche DELETE likho (bade aksharon mein).');
+  if (t === null) return null;
+  if (t.trim() !== 'DELETE') { alert('DELETE nahi likha, isliye kuch delete nahi hua.'); return null; }
+  return 'DELETE';
+}
 // Who may do what: owner everything, staff no owner pages, CA read-only.
 const isOwner = () => ME.role === 'owner';
 const canWrite = () => ME.role !== 'ca';
@@ -70,14 +79,14 @@ function flash(el, msg, ok) { el.textContent = msg; el.className = ok ? 'msg-ok'
 
 // ---------------- router ----------------
 const routes = [
-  [/^\/$/, dashboard], [/^\/rates$/, rates], [/^\/new\/(invoice|quotation)$/, billForm], [/^\/new\/purchase$/, purchaseForm],
+  [/^\/$/, dashboard], [/^\/rates$/, rates], [/^\/new\/(invoice|quotation)$/, billForm], [/^\/new\/purchase$/, purchaseForm], [/^\/edit\/bill\/(\d+)$/, billEdit], [/^\/edit\/purchase\/(\d+)$/, purchaseEdit],
   [/^\/bills\/(invoice|quotation)$/, billList], [/^\/bill\/(\d+)$/, billView], [/^\/purchases$/, purchaseList], [/^\/purchase\/(\d+)$/, purchaseView],
   [/^\/parties$/, parties], [/^\/party\/(\d+)$/, partyView], [/^\/udhaar$/, udhaar], [/^\/girvi$/, girvi], [/^\/girvi\/(\d+)$/, girviView], [/^\/reports(?:\/(\w+))?$/, reports], [/^\/search\/(.+)$/, searchPage],
   [/^\/stock$/, stockView], [/^\/labels\/([\d,]+)$/, labelsView], [/^\/karigar$/, karigarList], [/^\/karigar\/(\d+)$/, karigarView], [/^\/import$/, importView], [/^\/settings$/, settings], [/^\/users$/, users], [/^\/audit$/, auditView], [/^\/ai$/, aiView], [/^\/backup$/, backupView],
 ];
 let PARAMS = new URLSearchParams(); // filters after ? in the address, for the current page
 // Detail page path prefix -> the menu item that should stay highlighted.
-const NAV_PARENT = { '/reports/': '/reports', '/bill/': '/bills/invoice', '/purchase/': '/purchases', '/party/': '/parties', '/girvi/': '/girvi', '/karigar/': '/karigar', '/labels/': '/stock' };
+const NAV_PARENT = { '/reports/': '/reports', '/bill/': '/bills/invoice', '/edit/bill/': '/bills/invoice', '/purchase/': '/purchases', '/edit/purchase/': '/purchases', '/party/': '/parties', '/girvi/': '/girvi', '/karigar/': '/karigar', '/labels/': '/stock' };
 // Draw the page for the current address. Runs on every address change.
 async function route() {
   // "#/reports/bills?from=...&q=..." -> path "/reports/bills", filters in PARAMS
@@ -179,10 +188,26 @@ const newLine = metal => ({ metal, desc: '', purity: metal === 'gold' ? '22K' : 
 const newOld = metal => ({ metal, desc: '', gross: '', less: '', purity: metal === 'gold' ? '91.6' : '92.5', cutType: 'pct', cut: '2', rate: '' });
 
 // New bill or quotation: item lines, purana gold lines, customer, payments, live total, preview and save.
-async function billForm(kind) {
+// Owner: open a saved bill / quotation in the same form, filled in, with its own rates.
+async function billEdit(id) {
+  if (!isOwner()) throw new Error('Sirf owner bill badal sakta hai');
+  const { bill } = await api('/api/bills/' + id);
+  return billForm(bill.kind, bill);
+}
+// The form's state from a saved bill: what was typed, plus the rate the bill was made at.
+function billState(b) {
+  const d = b.data, rs = p => (p / 100).toFixed(2);
+  return { kind: b.kind, customer: { name: '', mobile: '', address: '', gstin: '', pan: '', state_code: '', ...d.input.customer },
+    lines: d.input.lines.map((l, i) => ({ ...newLine(l.metal), ...l, rate: d.calc.lines[i] ? rs(d.calc.lines[i].rate) : '' })),
+    oldLines: (d.input.oldLines || []).map((o, i) => ({ ...newOld(o.metal), ...o, rate: d.calc.oldLines?.[i] ? rs(d.calc.oldLines[i].rate) : '' })),
+    payments: d.calc.payments?.length ? d.calc.payments.map(p => ({ mode: p.mode, amount: rs(p.amount) })) : [{ mode: 'cash', amount: '' }],
+    due_date: b.due_date || '' };
+}
+// New bill / quotation, or (edit = a saved bill) changing one.
+async function billForm(kind, edit = null) {
   if (!canWrite()) throw new Error('CA bill nahi bana sakta');
-  const st = { kind, customer: { name: '', mobile: '', address: '', gstin: '', pan: '', state_code: '' }, lines: [newLine('gold')], oldLines: [], payments: [{ mode: 'cash', amount: '' }], due_date: '' };
-  const pre = sessionStorage.getItem('prefill');
+  const st = edit ? billState(edit) : { kind, customer: { name: '', mobile: '', address: '', gstin: '', pan: '', state_code: '' }, lines: [newLine('gold')], oldLines: [], payments: [{ mode: 'cash', amount: '' }], due_date: '' };
+  const pre = !edit && sessionStorage.getItem('prefill');
   if (pre) { sessionStorage.removeItem('prefill'); const p = JSON.parse(pre); Object.assign(st.customer, p.customer || {}); if (p.line) st.lines = [{ ...newLine(p.line.metal), ...p.line }]; }
   const rt = await api('/api/rates');
   const board = (m, p) => rt.rates.find(r => r.metal === m && r.purity === p);
@@ -222,7 +247,9 @@ async function billForm(kind) {
 
   function render() {
     const c = st.customer;
-    main.innerHTML = top(kind === 'invoice' ? 'Naya bill (tax invoice)' : 'Nayi quotation') + `
+    main.innerHTML = top(edit ? `${kind === 'invoice' ? 'Bill' : 'Quotation'} ${edit.number} badlo` : kind === 'invoice' ? 'Naya bill (tax invoice)' : 'Nayi quotation',
+      edit ? `<a class="btn" href="#/bill/${edit.id}">Rehne do</a>` : '') + `
+    ${edit ? `<p class="card noprint">Number aur tareekh (${esc(edit.date.split('-').reverse().join('-'))}) wahi rahenge. Rate wahi bhare hain jo bill mein the. Save karte hi payment, khata aur stock naye bill ke hisaab se ho jayenge.</p>` : ''}
     <div id="bf" class="grid bill-grid">
       <div>
         <div class="card"><h2>Customer</h2><div class="grid g3">
@@ -247,7 +274,7 @@ async function billForm(kind) {
       <div class="card sumcard"><h2>Hisaab</h2><div id="sum"><p style="color:var(--muted)">Weight bharo…</p></div>
         <p class="err" id="ferr" role="alert"></p>
         <button type="button" class="btn" id="pvw" style="width:100%;margin-bottom:8px">${kind === 'invoice' ? 'Invoice' : 'Quotation'} preview dekho</button>
-        <button class="btn primary" id="save" style="width:100%">${kind === 'invoice' ? 'Save aur print' : 'Quotation save karo'}</button></div>
+        <button class="btn primary" id="save" style="width:100%">${edit ? 'Badlav save karo' : kind === 'invoice' ? 'Save aur print' : 'Quotation save karo'}</button></div>
     </div>`;
     schedule();
   }
@@ -304,7 +331,7 @@ async function billForm(kind) {
       showPreview(); return;
     } else if (e.target.id === 'save') {
       e.target.disabled = true;
-      try { const r = await post('/api/bills', body()); location.hash = '#/bill/' + r.id; }
+      try { const r = edit ? await put('/api/bills/' + edit.id, body()) : await post('/api/bills', body()); location.hash = '#/bill/' + r.id; }
       catch (x) { document.getElementById('ferr').textContent = x.message; e.target.disabled = false; }
       return;
     } else return;
@@ -313,7 +340,7 @@ async function billForm(kind) {
   // Unsaved bill shown exactly as it will print; number and date fill in on save.
   function showPreview() {
     const c = st.customer, p = preview, d = today();
-    const b = { kind, number: '(save par milega)', date: d, staff: ME.name, status: 'active', valid_days: S.bill.quotation_valid_days,
+    const b = { kind, number: edit ? edit.number : '(save par milega)', date: edit ? edit.date : d, staff: ME.name, status: 'active', valid_days: S.bill.quotation_valid_days,
       customer_name: c.name, mobile: c.mobile, address: c.address, gstin: c.gstin.toUpperCase(), pan: c.pan.toUpperCase(), state_code: c.state_code || (c.gstin ? c.gstin.slice(0, 2) : ''),
       data: { calc: p }, taxable: p.taxable, cgst: p.cgst, sgst: p.sgst, igst: p.igst, round_off: p.roundOff, total: p.total, old_value: p.oldValue, payable: p.payable };
     const payments = kind === 'invoice' ? p.payments.map(x => ({ ...x, date: d })) : [];
@@ -445,21 +472,28 @@ async function billView(id) {
   const copy = isInv ? (sessionStorage.getItem('copy') || COPIES[0]) : '';
   const waText = fill(s.bill.whatsapp, { name: b.customer_name || '', shop: s.shop.name, number: b.number, date: b.date.split('-').reverse().join('-'),
     total: M(b.total), paid: M(Number(b.payable) - open), balance: M(isInv ? open : b.payable), upi: s.upi.id || '' });
-  const sameDay = b.date === today();
 
   main.innerHTML = top(isInv ? 'Bill ' + b.number : 'Quotation ' + b.number, `
       ${isInv ? `<label class="sr" for="copy">Copy</label><select id="copy" style="width:auto">${COPIES.map(x => opt(x, x, copy)).join('')}</select>` : ''}
       <button class="btn dark" onclick="print()">Print / PDF</button>
       <button class="btn" id="thermal">80mm thermal</button>
       ${waBtn(b.mobile, waText)}
-      ${isInv && b.status === 'active' && isOwner() ? (sameDay ? '<button class="btn danger" id="cancel">Cancel</button>' : '') + '<button class="btn danger" id="return">Wapsi (credit note)</button>' : ''}
-      ${!isInv && b.status === 'active' && canWrite() ? '<button class="btn primary" id="convert">Invoice banao</button>' : ''}`) + `
+      ${isInv && b.status === 'active' && isOwner() ? '<button class="btn danger" id="cancel">Cancel</button>' + '<button class="btn danger" id="return">Wapsi (credit note)</button>' : ''}
+      ${!isInv && b.status === 'active' && canWrite() ? '<button class="btn primary" id="convert">Invoice banao</button>' : ''}
+      ${b.status === 'active' && isOwner() ? `<a class="btn" href="#/edit/bill/${b.id}">Badlo (edit)</a>` : ''}
+      ${b.status !== 'returned' && isOwner() ? '<button class="btn danger" id="bdel">Delete</button>' : ''}`) + `
+    ${b.edited_at ? `<p class="muted noprint">Badla gaya: ${esc(String(b.edited_at).slice(0, 16))} (purana roop Audit log mein)</p>` : ''}
     <div id="extra" class="noprint"></div>
     ${invoiceDoc({ b, payments, open, qr, words, s, cn, copy })}`;
   document.getElementById('thermal').onclick = () => document.body.classList.toggle('thermal');
   const cp = document.getElementById('copy');
   if (cp) cp.onchange = e => { sessionStorage.setItem('copy', e.target.value); document.querySelector('.inv .copy').textContent = e.target.value; };
   const ex = document.getElementById('extra');
+  const bd = document.getElementById('bdel');
+  if (bd) bd.onclick = async () => {
+    const word = sureDelete(`${isInv ? 'Bill' : 'Quotation'} ${b.number}`); if (!word) return;
+    try { await del('/api/bills/' + id, word); location.hash = `#/bills/${b.kind}`; } catch (x) { alert(x.message); }
+  };
   const cb = document.getElementById('cancel');
   if (cb) cb.onclick = () => {
     ex.innerHTML = `<form class="card row" id="cf"><div><label for="cr">Cancel ka kaaran</label><input id="cr" name="reason" required></div><button class="btn danger" style="flex:0 0 auto">Pakka cancel</button><span class="err" id="cerr"></span></form>`;
@@ -496,21 +530,31 @@ async function billView(id) {
 }
 
 // ---------------- purchase voucher ----------------
-async function purchaseForm() {
+// Owner: open a saved kharid voucher in the same form, filled in, with its own rates.
+async function purchaseEdit(id) {
+  if (!isOwner()) throw new Error('Sirf owner voucher badal sakta hai');
+  return purchaseForm((await api('/api/purchases/' + id)).purchase);
+}
+// New kharid voucher, or (edit = a saved voucher) changing one.
+async function purchaseForm(edit = null) {
   if (!canWrite()) throw new Error('CA voucher nahi bana sakta');
-  const st = { lines: [newOld('gold')] }; let timer;
-  main.innerHTML = top('Purana gold / chandi kharid (purchase voucher)') + `<form id="pf">
+  const v = edit || {}, rs = p => (p / 100).toFixed(2);
+  const paid = m => edit ? edit.data.payments.filter(x => x.mode === m).reduce((t, x) => t + x.amount, 0) : 0;
+  const st = { lines: edit ? edit.data.lines.map(o => ({ metal: o.metal_type, desc: o.desc, gross: W(o.gross_mg), less: o.less_mg ? W(o.less_mg) : '', purity: String(o.purity_bp / 100),
+    cutType: o.cut_type, cut: o.cut_type === 'g' ? W(o.cut) : String(o.cut / 100), rate: rs(o.rate) })) : [newOld('gold')] }; let timer;
+  main.innerHTML = top(edit ? `Voucher ${edit.number} badlo` : 'Purana gold / chandi kharid (purchase voucher)', edit ? `<a class="btn" href="#/purchase/${edit.id}">Rehne do</a>` : '') + `<form id="pf">
+    ${edit ? '<p class="card">Number aur tareekh wahi rahenge. Rate wahi hai jo voucher mein tha. Save karte hi payment aur khata naye voucher ke hisaab se ho jayenge.</p>' : ''}
     <div class="card"><h2>Bechne wala</h2><div class="grid g3">
-      <div><label for="pn">Naam</label><input id="pn" name="name" required></div>
-      <div><label for="pm">Mobile</label><input id="pm" name="mobile" inputmode="numeric" maxlength="10" required></div>
-      <div><label for="pa">Pata</label><input id="pa" name="address"></div>
-      <div><label for="pi">ID proof (sirf aakhri 4 ank)</label><input id="pi" name="id_last4" inputmode="numeric" maxlength="4"></div>
-      <div><label for="pt">Test ka tareeka</label><select id="pt" name="test_method">${opt('XRF', 'XRF')}${opt('Kasauti', 'Kasauti')}${opt('Fire assay', 'Fire assay')}</select></div>
+      <div><label for="pn">Naam</label><input id="pn" name="name" required value="${esc(v.name)}"></div>
+      <div><label for="pm">Mobile</label><input id="pm" name="mobile" inputmode="numeric" maxlength="10" required value="${esc(v.mobile)}"></div>
+      <div><label for="pa">Pata</label><input id="pa" name="address" value="${esc(v.address)}"></div>
+      <div><label for="pi">ID proof (sirf aakhri 4 ank)</label><input id="pi" name="id_last4" inputmode="numeric" maxlength="4" value="${esc(v.id_last4)}"></div>
+      <div><label for="pt">Test ka tareeka</label><select id="pt" name="test_method">${['XRF', 'Kasauti', 'Fire assay'].map(t => opt(t, t, v.test_method)).join('')}</select></div>
     </div></div>
     <div class="card"><h2>Saamaan</h2><div id="pl"></div><button type="button" class="btn small" id="padd">+ Line</button></div>
-    <div class="card"><h2>Payment (dukaan se gaya)</h2><div class="row">${['cash', 'upi', 'bank'].map(m => `<div><label for="pp-${m}">${MODE_NAME[m]} ₹</label><input id="pp-${m}" name="pay_${m}" inputmode="decimal"></div>`).join('')}</div>
+    <div class="card"><h2>Payment (dukaan se gaya)</h2><div class="row">${['cash', 'upi', 'bank'].map(m => `<div><label for="pp-${m}">${MODE_NAME[m]} ₹</label><input id="pp-${m}" name="pay_${m}" inputmode="decimal" value="${paid(m) ? rs(paid(m)) : ''}"></div>`).join('')}</div>
       <p style="color:var(--muted)">Jo nahi diya wo party ke khate mein "dukaan ko dena" ban jayega.</p>
-      <p><b>Kul value: ₹<span id="ptotal">0.00</span></b></p><p class="err" id="perr" role="alert"></p><button class="btn primary">Voucher save karo</button></div></form>`;
+      <p><b>Kul value: ₹<span id="ptotal">0.00</span></b></p><p class="err" id="perr" role="alert"></p><button class="btn primary">${edit ? 'Badlav save karo' : 'Voucher save karo'}</button></div></form>`;
   const rt = await api('/api/rates');
   const r24 = rt.rates.find(r => r.metal === 'gold' && r.purity === '24K'), r999 = rt.rates.find(r => r.metal === 'silver' && r.purity === '999');
   const draw = () => {
@@ -527,7 +571,7 @@ async function purchaseForm() {
     let t = 0;
     st.lines.forEach((o, i) => {
       const cell = document.getElementById('pv-' + i);
-      try { const r = (o.metal === 'gold' ? r24 : r999); const v = oldLine({ ...o, rate: r && Number(r.paise_per_g) }).value; t += v; cell.textContent = M(v); } catch { cell.textContent = '—'; }
+      try { const r = (o.metal === 'gold' ? r24 : r999); const v = oldLine({ ...o, rate: o.rate ? Math.round(Number(o.rate) * 100) : r && Number(r.paise_per_g) }).value; t += v; cell.textContent = M(v); } catch { cell.textContent = '—'; }
     });
     document.getElementById('ptotal').textContent = M(Math.round(t / 100) * 100);
   };
@@ -537,11 +581,12 @@ async function purchaseForm() {
   pf.onsubmit = async e => {
     e.preventDefault(); const f = form(pf);
     try {
-      const r = await post('/api/purchases', { ...f, lines: st.lines.filter(l => l.gross), payments: ['cash', 'upi', 'bank'].filter(m => f['pay_' + m]).map(m => ({ mode: m, amount: f['pay_' + m] })) });
-      location.hash = '#/purchase/' + r.id;
+      const b = { ...f, lines: st.lines.filter(l => l.gross), payments: ['cash', 'upi', 'bank'].filter(m => f['pay_' + m]).map(m => ({ mode: m, amount: f['pay_' + m] })) };
+      if (edit) { await put('/api/purchases/' + edit.id, b); location.hash = '#/purchase/' + edit.id; route(); }
+      else location.hash = '#/purchase/' + (await post('/api/purchases', b)).id;
     } catch (x) { document.getElementById('perr').textContent = x.message; }
   };
-  draw();
+  draw(); if (edit) calc();
 }
 // List of kharid vouchers.
 async function purchaseList() {
@@ -554,7 +599,9 @@ async function purchaseView(id) {
   const { purchase: p, settings: s, words } = await api('/api/purchases/' + id);
   const cancelled = p.status === 'cancelled';
   main.innerHTML = top('Voucher ' + p.number, `<button class="btn dark" onclick="print()">Print / PDF</button>
-    ${!cancelled && isOwner() && p.date === today() ? '<button class="btn danger" id="pcancel">Cancel</button>' : ''}`) + `<div id="extra" class="noprint"></div><article class="doc inv">
+    ${!cancelled && isOwner() ? '<button class="btn danger" id="pcancel">Cancel</button>' : ''}
+    ${!cancelled && isOwner() ? `<a class="btn" href="#/edit/purchase/${p.id}">Badlo (edit)</a>` : ''}${isOwner() ? '<button class="btn danger" id="pdel">Delete</button>' : ''}`) + `
+    ${p.edited_at ? `<p class="muted noprint">Badla gaya: ${esc(String(p.edited_at).slice(0, 16))} (purana roop Audit log mein)</p>` : ''}<div id="extra" class="noprint"></div><article class="doc inv">
     ${cancelled ? '<div class="stamp">CANCELLED</div>' : ''}
     ${docHeader(s, 'Purchase Voucher', '', [['Voucher No.', esc(p.number)], ['Date', esc(p.date.split('-').reverse().join('-'))], ['Test', esc(p.test_method)]])}
     <div class="box cols bill-to"><div><span class="lbl">Bechne wala (seller)</span><div class="cust">${esc(p.name)}</div><div>Mobile: ${esc(p.mobile)}</div></div>
@@ -568,6 +615,11 @@ async function purchaseView(id) {
     <div class="box cols bottom two"><div>Maine upar likha saamaan apni marzi se becha hai aur ye mera apna hai.<div class="signspace"></div><b>Bechne wale ka sign</b></div>
       <div class="signbox">For: ${esc(s.shop.name)}<div class="signspace"></div><b>Authorized Signatory</b></div></div>
     <p class="decl">GST: aam aadmi se purana gehna kharid par RCM nahi.</p></article>`;
+  const pdel = document.getElementById('pdel');
+  if (pdel) pdel.onclick = async () => {
+    const word = sureDelete(`Voucher ${p.number}`); if (!word) return;
+    try { await del('/api/purchases/' + id, word); location.hash = '#/purchases'; } catch (x) { alert(x.message); }
+  };
   const pc = document.getElementById('pcancel');
   if (pc) pc.onclick = () => {
     const ex = document.getElementById('extra');
@@ -599,7 +651,9 @@ async function partyView(id) {
   const [d, ud] = await Promise.all([api('/api/parties/' + id), api('/api/udhaar')]), p = d.party;
   const u = ud.find(x => x.id === p.id); // this party's udhaar row (reminders, vaada, next step), if any
   const diary = await udhaarDiary(p, u);
-  main.innerHTML = top(p.name, (u && u.balance > 0 ? remindBtn(u, 'WhatsApp yaad dilao') : '') + '<button class="btn dark" onclick="print()">Statement print / PDF</button>') + `
+  main.innerHTML = top(p.name, (u && u.balance > 0 ? remindBtn(u, 'WhatsApp yaad dilao') : '') + '<button class="btn dark" onclick="print()">Statement print / PDF</button>'
+      + (isOwner() ? '<button class="btn" id="pedit">Party badlo</button><button class="btn danger" id="pdelete">Party delete</button>' : '')) + `
+    <div id="pbox" class="noprint"></div>
     ${canWrite() ? `<form class="card noprint" id="pay"><h2>Payment entry</h2><div class="row">
       <div><label for="pd">Kaunsa</label><select id="pd" name="direction">${opt('in', 'Party ne diya (jama)')}${opt('out', 'Dukaan ne diya')}</select></div>
       <div><label for="pamt">Amount ₹</label><input id="pamt" name="amount" required inputmode="decimal"></div>
@@ -613,10 +667,43 @@ async function partyView(id) {
       ${d.openBills.length ? `<div class="sec">Khule bill</div>${table(['Bill', 'Date', 'Due', 'Udhaar', 'Abhi baaki'], d.openBills.map(b => `<tr><td><a href="#/bill/${b.id}">${esc(b.number)}</a></td><td>${esc(b.date)}</td><td>${esc(b.due_date || '')}${b.due_date && b.due_date < today() ? ' <span class="tag bad">Overdue</span>' : ''}</td><td class="n">${M(b.udhaar)}</td><td class="n">${M(b.open_amount)}</td></tr>`), { num: [3, 4] })}` : ''}
       <div class="sec">Khata</div>
       ${table(['Date', 'Type', 'Ref', 'Note', 'Debit (lena)', 'Credit (jama)', 'Balance'], d.ledger.map(l => `<tr><td>${esc(l.date)}</td><td>${esc(l.ref_type)}</td>
-        <td>${l.invoice_id ? `<a href="#/bill/${l.invoice_id}">${esc(l.ref_no)}</a>` : esc(l.ref_no)}</td><td>${esc(l.note)}</td><td class="n">${Number(l.debit) ? M(l.debit) : ''}</td>
+        <td>${l.invoice_id ? `<a href="#/bill/${l.invoice_id}">${esc(l.ref_no)}</a>` : esc(l.ref_no)}${l.ref_type === 'payment' && isOwner() ? `<span class="toolbar noprint"><button class="btn small" data-payedit="${l.id}">Badlo</button><button class="btn small danger" data-paydel="${l.id}">Hatao</button></span>` : ''}</td><td>${esc(l.note)}</td><td class="n">${Number(l.debit) ? M(l.debit) : ''}</td>
         <td class="n">${Number(l.credit) ? M(l.credit) : ''}</td><td class="n">${M(l.balance)}</td></tr>`), { num: [4, 5, 6] })}</div></div>
     ${diary}`;
   wireDiary(p.id);
+  const box = document.getElementById('pbox');
+  const pe = document.getElementById('pedit');
+  if (pe) pe.onclick = () => {
+    box.innerHTML = `<form class="card" id="pef"><h2>Party badlo</h2><div class="grid g3">
+      ${[['name', 'Naam'], ['mobile', 'Mobile'], ['address', 'Pata'], ['gstin', 'GSTIN'], ['pan', 'PAN'], ['state_code', 'State code']].map(([k, l]) => `<div><label for="pe-${k}">${l}</label><input id="pe-${k}" name="${k}" value="${esc(p[k])}"></div>`).join('')}</div>
+      <p class="muted">Purane bill par jo naam chhapa hai wo nahi badlega; khata aur naye bill naye naam se.</p>
+      <button class="btn primary">Save</button> <button type="button" class="btn" id="pex">Rehne do</button> <span id="pem"></span></form>`;
+    document.getElementById('pex').onclick = () => { box.innerHTML = ''; };
+    document.getElementById('pef').onsubmit = async e => { e.preventDefault(); try { await put('/api/parties/' + id, form(e.target)); route(); } catch (x) { flash(document.getElementById('pem'), x.message); } };
+  };
+  const pdx = document.getElementById('pdelete');
+  if (pdx) pdx.onclick = async () => {
+    const word = sureDelete(`Party ${p.name} (${p.mobile})`); if (!word) return;
+    try { await del('/api/parties/' + id, word); location.hash = '#/parties'; } catch (x) { alert(x.message); }
+  };
+  main.onclick = async e => {
+    const { payedit, paydel } = e.target.dataset; if (!payedit && !paydel) return;
+    const l = d.ledger.find(x => String(x.id) === (payedit || paydel)), payId = l.ref_no.slice(3); // ref RC-<payment id>
+    if (paydel) {
+      const word = sureDelete(`Payment ${l.ref_no} (₹${M(Number(l.credit) || Number(l.debit))})`); if (!word) return;
+      try { await del('/api/payments/' + payId, word); route(); } catch (x) { alert(x.message); }
+      return;
+    }
+    const [mode, ...rest] = String(l.note).split(' · ');
+    box.innerHTML = `<form class="card" id="pyf"><h2>Payment ${esc(l.ref_no)} badlo (${esc(l.date)})</h2><div class="row">
+      <div><label for="py-a">Amount ₹</label><input id="py-a" name="amount" inputmode="decimal" required value="${(Number(l.credit) || Number(l.debit)) / 100}"></div>
+      <div><label for="py-m">Mode</label><select id="py-m" name="mode">${MODES.map(m => opt(m, MODE_NAME[m], mode)).join('')}</select></div>
+      <div><label for="py-n">Note</label><input id="py-n" name="note" value="${esc(rest.join(' · '))}"></div>
+      <button class="btn primary" style="flex:0 0 auto">Save</button><button type="button" class="btn" style="flex:0 0 auto" id="pyx">Rehne do</button></div><p id="pym"></p></form>`;
+    box.scrollIntoView({ block: 'center' });
+    document.getElementById('pyx').onclick = () => { box.innerHTML = ''; };
+    document.getElementById('pyf').onsubmit = async ev => { ev.preventDefault(); try { await put('/api/payments/' + payId, form(ev.target)); route(); } catch (x) { flash(document.getElementById('pym'), x.message); } };
+  };
   const pay = document.getElementById('pay');
   if (pay) pay.onsubmit = async e => {
     e.preventDefault(); const f = form(pay);
@@ -922,6 +1009,7 @@ async function stockView() {
         <td>${x.invoice_id ? `<a href="#/bill/${x.invoice_id}">${esc(x.bill_no)}</a>` : x.status === 'approval'
           ? `${esc(x.approval_name)}<div class="sub">${esc(x.approval_mobile)} · ${days(x.approval_date)} din se</div>` : esc(String(x.created_at).slice(0, 10))}</td>
         <td><div class="toolbar">${x.status === 'in' ? `<a class="btn small" href="#/labels/${x.id}">Label</a>${canWrite() ? `<button class="btn small" data-appr="${x.id}">Approval</button>` : ''}${isOwner() ? `<button class="btn small danger" data-out="${x.id}">Bahar</button>` : ''}` : ''}
+          ${isOwner() && ['in', 'approval'].includes(x.status) ? `<button class="btn small" data-sedit="${x.id}">Badlo</button>` : ''}${isOwner() && x.status !== 'sold' ? `<button class="btn small danger" data-sdel="${x.id}">Delete</button>` : ''}
           ${x.status === 'approval' ? `${canWrite() ? `<button class="btn small primary" data-back="${x.id}">Wapas aaya</button>` : ''}${waBtn(x.approval_mobile, `Namaste ${x.approval_name} ji, ${S.shop.name} se approval par liya ${x.item} (${W(x.net_mg)} g) ${days(x.approval_date)} din se aapke paas hai. Pasand aaye to bill banwa lein, warna wapas kar dein. Dhanyavaad!`, 'Yaad dilao')}` : ''}</div></td></tr>`),
         { num: [3, 4], empty: 'Kuch nahi mila' })}
       ${status === 'approval' ? '<p class="muted">Customer gehna le le to bill mein uska HUID daalo: bill banate hi ye "bik gaya" ho jayega.</p>' : ''}</div>`;
@@ -934,7 +1022,7 @@ async function stockView() {
       <div><label for="stl">Stone/less wt (g)</label><input id="stl" name="less" inputmode="decimal"></div>
       <div><label for="stc">Pcs</label><input id="stc" name="pcs" inputmode="numeric" value="1"></div>
       <div><label for="stn">Note</label><input id="stn" name="note"></div></div>
-      <p id="stmsg"></p><button class="btn primary">Stock mein jodo</button>
+      <p id="stmsg"></p><button class="btn primary" id="stsave">Stock mein jodo</button> <button type="button" class="btn" id="stx" hidden>Rehne do</button>
       <p class="muted">Bill banate waqt HUID daalte hi gehne ki details apne aap bhar jayengi aur bill save hote hi ye "bik gaya" ho jayega.</p></form>` : '';
   main.innerHTML = top('Stock register', '<button class="btn" data-dl="/api/reports/stock?format=csv">Excel</button>') + `
     <div class="grid g4" style="margin-bottom:16px">${summary.map(x => `<div class="kpi"><span>${x.metal === 'gold' ? 'Gold' : 'Chandi'} ${esc(x.purity)} · ${x.pcs} pcs</span><b>${W(x.net_mg)} g</b><small>gross ${W(x.gross_mg)} g</small></div>`).join('')
@@ -944,13 +1032,25 @@ async function stockView() {
     <div id="apf"></div>`;
   document.getElementById('sqf').onsubmit = e => { e.preventDefault(); sessionStorage.setItem('sq', new URLSearchParams(form(e.target))); route(); };
   const stf = document.getElementById('stf');
+  let editing = null; // id of the piece being corrected in the form, if any
   if (stf) {
     stf.metal.onchange = () => { stf.purity.innerHTML = (stf.metal.value === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).map(p => opt(p, p)).join(''); };
-    stf.onsubmit = async e => { e.preventDefault(); try { await post('/api/stock', form(stf)); route(); } catch (x) { flash(document.getElementById('stmsg'), x.message); } };
+    stf.onsubmit = async e => { e.preventDefault(); try { editing ? await put('/api/stock/' + editing, form(stf)) : await post('/api/stock', form(stf)); route(); } catch (x) { flash(document.getElementById('stmsg'), x.message); } };
+    document.getElementById('stx').onclick = () => route();
   }
   main.onclick = async e => {
-    const { out, appr, back } = e.target.dataset;
+    const { out, appr, back, sedit, sdel } = e.target.dataset;
     try {
+      if (sedit) { // fill the add form with this piece and switch it to "save changes"
+        const it = rows.find(x => String(x.id) === sedit); editing = it.id;
+        stf.metal.value = it.metal; stf.metal.onchange(); stf.purity.value = it.purity;
+        const set = (fid, v) => { document.getElementById(fid).value = v; };
+        set('sth', it.huid || ''); set('sti', it.item); set('stg', W(it.gross_mg)); set('stl', it.less_mg ? W(it.less_mg) : ''); set('stc', it.pcs); set('stn', it.note || '');
+        stf.querySelector('h2').textContent = `Saamaan badlo: ${it.item}${it.huid ? ' · ' + it.huid : ''}`;
+        document.getElementById('stsave').textContent = 'Badlav save karo'; document.getElementById('stx').hidden = false;
+        stf.scrollIntoView({ block: 'center' }); document.getElementById('sti').focus(); return;
+      }
+      if (sdel) { const it = rows.find(x => String(x.id) === sdel); const word = sureDelete(`Stock ka saamaan "${it.item}"${it.huid ? ' (' + it.huid + ')' : ''}`); if (!word) return; await del('/api/stock/' + sdel, word); route(); return; }
       if (out) { const note = prompt('Stock se kyun nikal rahe ho? (galaya, karigar ko diya…)'); if (!note) return; await post(`/api/stock/${out}/out`, { note }); route(); }
       else if (back) { if (!confirm('Gehna wapas aa gaya? Stock mein wapas jayega.')) return; await post(`/api/stock/${back}/back`, {}); route(); }
       else if (appr) {

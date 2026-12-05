@@ -93,6 +93,9 @@ Alag-alag services wala mode Hostinger VPS par docker compose se chalega (shared
 
 ## Naye kaam
 
+- **Badlo (edit) aur Delete (sirf owner)**: bill, quotation, kharid voucher, party khate ka payment aur stock ka saamaan. Kitna bhi purana ho, **kabhi bhi** badal ya delete ho sakta hai (koi din ki limit nahi). Cancel bhi kisi bhi din ho sakta hai. Badalne par number aur tareekh wahi rehte hain, aur payment, khata aur stock naye bill ke hisaab se apne aap theek ho jaate hain; bill par "Badla gaya" likha aata hai.
+- **Delete do baar puchhta hai**: pehle "Haan / Nahi", phir **DELETE** likhna padta hai. Delete ke saath us bill ka paisa, khata aur stock entry bhi hat jaati hai; poori copy Audit log mein rehti hai. Wapsi (credit note) wala bill delete nahi hota. Bill par baad mein khate se payment aaya ho to pehle wo payment hatao. Party tabhi delete hoti hai jab uski koi entry na ho (naam / mobile kabhi bhi badal sakte ho). Bika hua stock uske bill se theek hota hai.
+
 - **Phone par chalta hai**: upar "Menu" button, bill ki har line phone par card jaisi, tables side mein scroll.
 - **WhatsApp**: bill, party khata, udhaar list aur girvi par WhatsApp button. Message Settings mein badlo; {name} {total} jaise shabd apne aap bhar jaate hain. WhatsApp khulta hai, Send aapko dabana hai. Bill ka PDF: Print → Save as PDF → WhatsApp mein bhejo.
 - **Wapsi / credit note**: purane bill par owner "Wapsi (credit note)" dabaye. CN/26-27/0001 number, GST report mein minus, khata aur stock wapas.

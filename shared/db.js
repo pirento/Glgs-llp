@@ -15,6 +15,8 @@ export const pool = mysql.createPool({
   multipleStatements: true,
   timezone: '+05:30',
 });
+// NOW(), CURDATE() and created_at must be shop time (IST) even when the DB server clock runs on UTC.
+pool.pool.on('connection', c => c.query("SET time_zone='+05:30'"));
 
 export const q = async (sql, params = [], conn = pool) => (await conn.query(sql, params))[0];
 export const one = async (sql, params, conn) => (await q(sql, params, conn))[0];
@@ -52,6 +54,8 @@ async function upgrade() {
   if (!String((await col('stock', 'status')).ct).includes('approval'))
     await q(`ALTER TABLE stock MODIFY status ENUM('in','sold','out','approval') NOT NULL DEFAULT 'in',
       ADD COLUMN approval_name VARCHAR(120) DEFAULT '', ADD COLUMN approval_mobile VARCHAR(10) DEFAULT '', ADD COLUMN approval_date DATE NULL`);
+  for (const t of ['invoices', 'purchases']) if (!await col(t, 'edited_at'))
+    await q(`ALTER TABLE ${t} ADD COLUMN edited_at DATETIME NULL, ADD COLUMN edited_by INT NULL`);
 }
 
 export const audit = (userId, action, entity, entityId, detail, conn) =>

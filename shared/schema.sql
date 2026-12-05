@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   valid_days INT DEFAULT 0, converted_to INT NULL, from_quotation INT NULL,
   data JSON NOT NULL,
   user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  edited_at DATETIME NULL, edited_by INT NULL,
   INDEX (date), INDEX (party_id)
 );
 CREATE TABLE IF NOT EXISTS purchases (
@@ -51,7 +52,8 @@ CREATE TABLE IF NOT EXISTS purchases (
   name VARCHAR(120) NOT NULL, mobile VARCHAR(15) NOT NULL, id_last4 VARCHAR(4) DEFAULT '',
   test_method VARCHAR(20) DEFAULT '', data JSON NOT NULL, total BIGINT NOT NULL,
   status ENUM('active','cancelled') NOT NULL DEFAULT 'active',
-  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (date)
+  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  edited_at DATETIME NULL, edited_by INT NULL, INDEX (date)
 );
 -- Every rupee in or out. direction: in = shop received, out = shop paid.
 CREATE TABLE IF NOT EXISTS payments (

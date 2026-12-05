@@ -6,7 +6,7 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { q, one, tx, audit, nextNumber, getSettings, rateMap } from '../../shared/db.js';
 import { computeBill, oldLine, toPaise, toMg, fyLabel, upiLink, inWords, GOLD_PURITIES, SILVER_PURITIES } from '../../shared/calc.js';
-import { h, bad, owner, todayIST, addDays, MOBILE, MODES_IN } from '../../shared/http.js';
+import { h, bad, owner, todayIST, addDays, MOBILE, MODES_IN, sureDelete } from '../../shared/http.js';
 import { upsertParty, cashToday } from '../../shared/khata.js';
 
 const r = express.Router();
@@ -39,12 +39,9 @@ r.post('/api/bills/preview', h(async (req, res) => {
   res.json(computeBill(input));
 }));
 
-// Save a bill or quotation: check the rules (PAN, cash limit, staff discount), take the next number,
-// write invoice + payments + party khata + stock in ONE transaction.
-async function createBill(body, user, extra = {}) {
+// Check a bill before it is saved (new or edited): customer details, rates, PAN / udhaar rules, staff discount.
+async function checkBill(body, user, kind) {
   const settings = await getSettings(), rates = await rateMap();
-  const kind = body.kind === 'quotation' ? 'quotation' : 'invoice';
-  const date = todayIST();
   const cust = { name: '', mobile: '', address: '', gstin: '', pan: '', state_code: '', ...(body.customer || {}) };
   cust.gstin = String(cust.gstin || '').toUpperCase().trim(); cust.pan = String(cust.pan || '').toUpperCase().trim();
   if (cust.mobile && !MOBILE.test(cust.mobile)) throw bad('Mobile 10 ank ka hona chahiye');
@@ -61,22 +58,58 @@ async function createBill(body, user, extra = {}) {
   }
   if (kind === 'invoice' && calc.total > settings.rules.pan_limit && !cust.pan) throw bad('₹2 lakh se bade bill par customer ka PAN zaroori hai');
   if (kind === 'invoice' && calc.udhaar > 0 && (!cust.name || !cust.mobile)) throw bad('Udhaar ke liye party ka naam aur mobile zaroori hai');
+  const data = { input: { lines: body.lines, oldLines: body.oldLines || [], customer: cust, note: body.note || '' }, calc, interState: input.interState };
+  return { settings, cust, calc, data };
+}
 
+// 269ST: one person may not pay ₹2 lakh or more in cash in one day.
+async function checkCash(c, calc, partyId, mobile, date, settings) {
+  const cash = calc.payments.filter(p => p.mode === 'cash').reduce((s, p) => s + p.amount, 0);
+  if (cash && cash + await cashToday(c, partyId, mobile, date) >= settings.rules.cash_limit)
+    throw bad('Ek aadmi se ek din mein ₹2 lakh ya zyada cash nahi le sakte (269ST). Baaki UPI/bank se lo.');
+}
+
+// The money, khata and stock entries an invoice makes (the same for a new bill and an edited one).
+async function billEntries(c, { id, number, date, partyId, calc, dueDate, userId }) {
+  for (const p of calc.payments)
+    await q('INSERT INTO payments (date, party_id, invoice_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
+      [date, partyId, id, 'in', p.mode, p.amount, number, userId], c);
+  if (partyId) {
+    await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, debit, due_date, note, user_id) VALUES (?,?,?,?,?,?,?,?,?)',
+      [date, partyId, 'bill', number, id, calc.payable, dueDate, 'Bill', userId], c);
+    if (calc.paid) await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, credit, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
+      [date, partyId, 'bill_paid', number, id, calc.paid, calc.payments.map(p => `${p.mode} ${p.amount / 100}`).join(', '), userId], c);
+  }
+  for (const l of calc.lines) if (l.huid) // stock register: this piece is sold now
+    await q(`UPDATE stock SET status='sold', invoice_id=? WHERE huid=? AND status IN ('in','approval')`, [id, String(l.huid).toUpperCase()], c);
+}
+
+// Money received later in the party khata against this bill (RC-… entries). Edit and delete never touch these.
+const laterPaid = async (c, id) => Number((await one(`SELECT COALESCE(SUM(credit),0) s FROM ledger WHERE invoice_id=? AND ref_type='payment'`, [id], c)).s);
+
+// Take out what billEntries wrote, so an edited bill can write its entries again.
+async function removeBillEntries(c, id) {
+  await q(`DELETE FROM payments WHERE invoice_id=? AND id NOT IN
+    (SELECT pid FROM (SELECT CAST(SUBSTRING(ref_no, 4) AS UNSIGNED) pid FROM ledger WHERE invoice_id=? AND ref_type='payment') later)`, [id, id], c);
+  await q(`DELETE FROM ledger WHERE invoice_id=? AND ref_type IN ('bill','bill_paid')`, [id], c);
+  await q(`UPDATE stock SET status='in', invoice_id=NULL WHERE invoice_id=?`, [id], c);
+}
+
+// Save a bill or quotation: check the rules, take the next number, write invoice + payments + party khata + stock in ONE transaction.
+async function createBill(body, user, extra = {}) {
+  const kind = body.kind === 'quotation' ? 'quotation' : 'invoice';
+  const { settings, cust, calc, data } = await checkBill(body, user, kind);
+  const date = todayIST();
   return tx(async c => {
     let partyId = null;
     if (cust.name && cust.mobile) partyId = await upsertParty(cust, c);
-    if (kind === 'invoice') {
-      const cash = calc.payments.filter(p => p.mode === 'cash').reduce((s, p) => s + p.amount, 0);
-      if (cash && cash + await cashToday(c, partyId, cust.mobile, date) >= settings.rules.cash_limit)
-        throw bad('Ek aadmi se ek din mein ₹2 lakh ya zyada cash nahi le sakte (269ST). Baaki UPI/bank se lo.');
-    }
+    if (kind === 'invoice') await checkCash(c, calc, partyId, cust.mobile, date, settings);
     const fy = fyLabel(date);
     const B = settings.bill, yearStyle = kind === 'invoice' && B.number_style === 'year';
     const number = yearStyle ? await nextNumber(c, '20' + fy.slice(0, 2), { pad: 3, start: B.invoice_start })
       : await nextNumber(c, `${kind === 'quotation' ? B.quotation_prefix : B.invoice_prefix}/${fy}`, kind === 'invoice' ? { start: B.invoice_start } : {});
     const dueDate = calc.udhaar > 0 ? (body.due_date || addDays(date, Number(settings.udhaar.due_days) || 30)) : null;
     const validDays = kind === 'quotation' ? Number(body.valid_days || settings.bill.quotation_valid_days) : 0;
-    const data = { input: { lines: body.lines, oldLines: body.oldLines || [], customer: cust, note: body.note || '' }, calc, interState: input.interState };
     const r = await q(`INSERT INTO invoices (kind, number, date, party_id, customer_name, mobile, address, gstin, pan, state_code,
       taxable, cgst, sgst, igst, round_off, total, old_value, payable, udhaar, due_date, valid_days, from_quotation, data, user_id)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -84,23 +117,60 @@ async function createBill(body, user, extra = {}) {
       calc.taxable, calc.cgst, calc.sgst, calc.igst, calc.roundOff, calc.total, calc.oldValue, calc.payable,
       kind === 'invoice' ? calc.udhaar : 0, kind === 'invoice' ? dueDate : null, validDays, extra.fromQuotation || null, JSON.stringify(data), user.id], c);
     const id = r.insertId;
-    if (kind === 'invoice') {
-      for (const p of calc.payments)
-        await q('INSERT INTO payments (date, party_id, invoice_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
-          [date, partyId, id, 'in', p.mode, p.amount, number, user.id], c);
-      if (partyId) {
-        await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, debit, due_date, note, user_id) VALUES (?,?,?,?,?,?,?,?,?)',
-          [date, partyId, 'bill', number, id, calc.payable, dueDate, 'Bill', user.id], c);
-        if (calc.paid) await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, invoice_id, credit, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
-          [date, partyId, 'bill_paid', number, id, calc.paid, calc.payments.map(p => `${p.mode} ${p.amount / 100}`).join(', '), user.id], c);
-      }
-    }
-    if (kind === 'invoice') for (const l of calc.lines) if (l.huid) // stock register: this piece is sold now
-      await q(`UPDATE stock SET status='sold', invoice_id=? WHERE huid=? AND status IN ('in','approval')`, [id, String(l.huid).toUpperCase()], c);
+    if (kind === 'invoice') await billEntries(c, { id, number, date, partyId, calc, dueDate, userId: user.id });
     await audit(user.id, kind === 'invoice' ? 'invoice_create' : 'quotation_create', kind, number, { total: calc.total, udhaar: calc.udhaar }, c);
     return { id, number };
   });
 }
+
+// Owner: change a saved bill or quotation (customer, gehne, purana gold, payment), any day.
+// Number and date stay the same; the bill's own payments, khata and stock entries are written again from the new bill.
+// Payments taken later in the khata stay, so the new udhaar may not be less than them.
+r.put('/api/bills/:id', owner, h(async (req, res) => {
+  const old = await one('SELECT kind FROM invoices WHERE id=?', [req.params.id]);
+  if (!old) throw bad('Bill nahi mila', 404);
+  const { settings, cust, calc, data } = await checkBill(req.body, req.user, old.kind);
+  const out = await tx(async c => {
+    const b = await one('SELECT * FROM invoices WHERE id=? FOR UPDATE', [req.params.id], c);
+    if (!b || b.status !== 'active') throw bad('Sirf chalu bill / quotation badal sakte hain (cancel, wapsi ya invoice bani quotation nahi)');
+    const isInv = b.kind === 'invoice', date = String(b.date).slice(0, 10);
+    const later = isInv ? await laterPaid(c, b.id) : 0;
+    if (later > calc.udhaar) throw bad(`Is bill par baad mein ₹${(later / 100).toFixed(2)} jama ho chuka hai, naya udhaar usse kam nahi ho sakta. Pehle party khate se wo payment hatao ya badlo.`);
+    if (isInv) await removeBillEntries(c, b.id);
+    const partyId = cust.name && cust.mobile ? await upsertParty(cust, c) : null;
+    if (later && partyId !== b.party_id) throw bad('Is bill par baad mein payment aa chuka hai, isliye party (mobile) nahi badal sakti');
+    if (isInv) await checkCash(c, calc, partyId, cust.mobile, date, settings);
+    const dueDate = isInv && calc.udhaar > 0 ? (req.body.due_date || addDays(date, Number(settings.udhaar.due_days) || 30)) : null;
+    await q(`UPDATE invoices SET party_id=?, customer_name=?, mobile=?, address=?, gstin=?, pan=?, state_code=?, taxable=?, cgst=?, sgst=?, igst=?,
+      round_off=?, total=?, old_value=?, payable=?, udhaar=?, due_date=?, data=?, edited_at=NOW(), edited_by=? WHERE id=?`,
+    [partyId, cust.name, cust.mobile, cust.address, cust.gstin, cust.pan, cust.state_code, calc.taxable, calc.cgst, calc.sgst, calc.igst,
+      calc.roundOff, calc.total, calc.oldValue, calc.payable, isInv ? calc.udhaar : 0, dueDate, JSON.stringify(data), req.user.id, b.id], c);
+    if (isInv) await billEntries(c, { id: b.id, number: b.number, date, partyId, calc, dueDate, userId: req.user.id });
+    await audit(req.user.id, 'bill_edit', b.kind, b.number, { before: { total: b.total, udhaar: b.udhaar, customer: b.customer_name, data: b.data }, after: { total: calc.total, udhaar: calc.udhaar, customer: cust.name } }, c);
+    return { id: b.id, number: b.number };
+  });
+  res.json(out);
+}));
+
+// Owner: delete a bill or quotation for good (second confirmation: DELETE typed). Its payments, khata and stock
+// entries go with it; the audit log keeps a full copy. Not allowed with a credit note or with later khata payments.
+r.delete('/api/bills/:id', owner, h(async (req, res) => {
+  sureDelete(req.body);
+  await tx(async c => {
+    const b = await one('SELECT * FROM invoices WHERE id=? FOR UPDATE', [req.params.id], c);
+    if (!b) throw bad('Bill nahi mila', 404);
+    if (b.status === 'returned') throw bad('Is bill ka credit note (wapsi) ban chuka hai, isliye delete nahi hoga');
+    if (await laterPaid(c, b.id)) throw bad('Is bill par baad mein payment aaya hai. Pehle party khate se wo payment hatao.');
+    const copy = { bill: b, payments: await q('SELECT * FROM payments WHERE invoice_id=?', [b.id], c), ledger: await q('SELECT * FROM ledger WHERE invoice_id=?', [b.id], c) };
+    await q('DELETE FROM payments WHERE invoice_id=?', [b.id], c);
+    await q('DELETE FROM ledger WHERE invoice_id=?', [b.id], c);
+    await q(`UPDATE stock SET status='in', invoice_id=NULL WHERE invoice_id=?`, [b.id], c);
+    await q(`UPDATE invoices SET status='active', converted_to=NULL WHERE converted_to=?`, [b.id], c); // its quotation can be used again
+    await q('DELETE FROM invoices WHERE id=?', [b.id], c);
+    await audit(req.user.id, 'bill_delete', b.kind, b.number, copy, c);
+  });
+  res.json({ ok: true });
+}));
 
 // Save a new bill / quotation.
 r.post('/api/bills', h(async (req, res) => res.json(await createBill(req.body, req.user))));
@@ -130,14 +200,13 @@ r.get('/api/bills/:id', h(async (req, res) => {
   res.json({ bill: b, payments, open, qr, words: inWords(Number(b.total)), settings, creditNote });
 }));
 
-// Owner: cancel a bill made by mistake on the same day (money and stock are reversed).
+// Owner: cancel a bill made by mistake, any day (money and stock are reversed, the bill stays as CANCELLED).
 r.post('/api/bills/:id/cancel', owner, h(async (req, res) => {
   const reason = String(req.body.reason || '').trim();
   if (!reason) throw bad('Cancel karne ka kaaran likho');
   await tx(async c => {
     const b = await one('SELECT * FROM invoices WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!b || b.status !== 'active') throw bad('Ye bill cancel nahi ho sakta');
-    if (b.kind === 'invoice' && String(b.date).slice(0, 10) !== todayIST()) throw bad('Sirf aaj ka bill cancel hota hai. Purane bill ke liye credit note banana padega.');
     const later = await one(`SELECT COUNT(*) n FROM ledger WHERE invoice_id=? AND ref_type='payment'`, [b.id], c);
     if (later.n) throw bad('Is bill par baad mein payment aa chuka hai. Pehle us payment ko sambhalo.');
     await q(`UPDATE invoices SET status='cancelled', cancel_reason=?, cancelled_by=?, cancelled_at=NOW() WHERE id=?`, [reason, req.user.id, b.id], c);
@@ -205,33 +274,74 @@ r.post('/api/bills/:id/convert', h(async (req, res) => {
 }));
 
 // ---------- old gold purchase voucher ----------
-r.post('/api/purchases', h(async (req, res) => {
+// Check a voucher before it is saved (new or edited): seller, lines at the 24K / 999 board rate, payments.
+async function checkPurchase(body, user) {
   const settings = await getSettings(), rates = await rateMap();
-  const { name, mobile, address = '', id_last4 = '', test_method = '' } = req.body;
+  const { name, mobile, address = '', id_last4 = '', test_method = '' } = body;
   if (!name || !MOBILE.test(mobile || '')) throw bad('Bechne wale ka naam aur 10 ank ka mobile zaroori hai');
   if (id_last4 && !/^\d{4}$/.test(id_last4)) throw bad('ID proof ke sirf aakhri 4 ank daalo');
-  const input = prepareInput({ lines: [], oldLines: req.body.lines || [] }, rates, settings, req.user);
+  const input = prepareInput({ lines: [], oldLines: body.lines || [] }, rates, settings, user);
   if (!input.oldLines.length) throw bad('Kam se kam ek line daalo');
   const lines = input.oldLines.map(oldLine);
   const total = Math.round(lines.reduce((s, l) => s + l.value, 0) / 100) * 100;
-  const pays = (req.body.payments || []).map(p => ({ mode: p.mode, amount: toPaise(p.amount) })).filter(p => p.amount);
+  const pays = (body.payments || []).map(p => ({ mode: p.mode, amount: toPaise(p.amount) })).filter(p => p.amount);
   for (const p of pays) if (!MODES_IN.includes(p.mode) || p.amount < 0) throw bad('Payment galat hai');
   const paid = pays.reduce((s, p) => s + p.amount, 0);
   if (paid > total) throw bad('Payment voucher se zyada hai');
+  return { settings, seller: { name, mobile, address, id_last4, test_method }, lines, total, pays, paid };
+}
+// The money and khata entries a voucher makes. The khata row is found again by its voucher number (ref_no).
+async function purchaseEntries(c, { id, number, date, partyId, total, pays, paid, userId }) {
+  for (const p of pays) await q('INSERT INTO payments (date, party_id, purchase_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
+    [date, partyId, id, 'out', p.mode, p.amount, number, userId], c);
+  await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, credit, debit, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
+    [date, partyId, 'purchase', number, total, paid, 'Purana gold/chandi kharid', userId], c);
+}
+const removePurchaseEntries = async (c, p) => {
+  await q('DELETE FROM payments WHERE purchase_id=?', [p.id], c);
+  await q(`DELETE FROM ledger WHERE ref_no=? AND ref_type IN ('purchase','cancel') AND party_id=?`, [p.number, p.party_id], c);
+};
+
+r.post('/api/purchases', h(async (req, res) => {
+  const { settings, seller, lines, total, pays, paid } = await checkPurchase(req.body, req.user);
   const out = await tx(async c => {
-    const partyId = await upsertParty({ name, mobile, address }, c);
+    const partyId = await upsertParty(seller, c);
     const date = todayIST();
     const number = await nextNumber(c, `${settings.bill.purchase_prefix}/${fyLabel(date)}`);
     const r = await q('INSERT INTO purchases (number, date, party_id, name, mobile, id_last4, test_method, data, total, user_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
-      [number, date, partyId, name, mobile, id_last4, test_method, JSON.stringify({ lines, payments: pays }), total, req.user.id], c);
-    for (const p of pays) await q('INSERT INTO payments (date, party_id, purchase_id, direction, mode, amount, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
-      [date, partyId, r.insertId, 'out', p.mode, p.amount, number, req.user.id], c);
-    await q('INSERT INTO ledger (date, party_id, ref_type, ref_no, credit, debit, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
-      [date, partyId, 'purchase', number, total, paid, 'Purana gold/chandi kharid', req.user.id], c);
+      [number, date, partyId, seller.name, seller.mobile, seller.id_last4, seller.test_method, JSON.stringify({ lines, payments: pays }), total, req.user.id], c);
+    await purchaseEntries(c, { id: r.insertId, number, date, partyId, total, pays, paid, userId: req.user.id });
     await audit(req.user.id, 'purchase_create', 'purchase', number, { total }, c);
     return { id: r.insertId, number };
   });
   res.json(out);
+}));
+// Owner: change a voucher, any day (same number and date; payments and khata written again).
+r.put('/api/purchases/:id', owner, h(async (req, res) => {
+  const { seller, lines, total, pays, paid } = await checkPurchase(req.body, req.user);
+  await tx(async c => {
+    const p = await one('SELECT * FROM purchases WHERE id=? FOR UPDATE', [req.params.id], c);
+    if (!p || p.status !== 'active') throw bad('Sirf chalu voucher badal sakte hain');
+    await removePurchaseEntries(c, p);
+    const partyId = await upsertParty(seller, c);
+    await q(`UPDATE purchases SET party_id=?, name=?, mobile=?, id_last4=?, test_method=?, data=?, total=?, edited_at=NOW(), edited_by=? WHERE id=?`,
+      [partyId, seller.name, seller.mobile, seller.id_last4, seller.test_method, JSON.stringify({ lines, payments: pays }), total, req.user.id, p.id], c);
+    await purchaseEntries(c, { id: p.id, number: p.number, date: String(p.date).slice(0, 10), partyId, total, pays, paid, userId: req.user.id });
+    await audit(req.user.id, 'purchase_edit', 'purchase', p.number, { before: { total: p.total, name: p.name, data: p.data }, after: { total, name: seller.name } }, c);
+  });
+  res.json({ ok: true });
+}));
+// Owner: delete a voucher for good (DELETE typed). Payments and khata go with it; the audit log keeps a copy.
+r.delete('/api/purchases/:id', owner, h(async (req, res) => {
+  sureDelete(req.body);
+  await tx(async c => {
+    const p = await one('SELECT * FROM purchases WHERE id=? FOR UPDATE', [req.params.id], c);
+    if (!p) throw bad('Voucher nahi mila', 404);
+    await removePurchaseEntries(c, p);
+    await q('DELETE FROM purchases WHERE id=?', [p.id], c);
+    await audit(req.user.id, 'purchase_delete', 'purchase', p.number, { purchase: p }, c);
+  });
+  res.json({ ok: true });
 }));
 // Owner: cancel a kharid voucher (the payment is cancelled too).
 r.post('/api/purchases/:id/cancel', owner, h(async (req, res) => {
@@ -240,7 +350,6 @@ r.post('/api/purchases/:id/cancel', owner, h(async (req, res) => {
   await tx(async c => {
     const p = await one('SELECT * FROM purchases WHERE id=? FOR UPDATE', [req.params.id], c);
     if (!p || p.status !== 'active') throw bad('Ye voucher cancel nahi ho sakta');
-    if (String(p.date).slice(0, 10) !== todayIST()) throw bad('Sirf aaj ka voucher cancel hota hai');
     const data = typeof p.data === 'string' ? JSON.parse(p.data) : p.data;
     const paid = data.payments.reduce((s, x) => s + x.amount, 0);
     await q(`UPDATE purchases SET status='cancelled' WHERE id=?`, [p.id], c);
@@ -280,20 +389,44 @@ r.get('/api/stock/huid/:huid', h(async (req, res) => {
   if (!['in', 'approval'].includes(it.status)) throw bad(`Ye HUID ${it.status === 'sold' ? 'bik chuka hai' : 'stock se bahar hai'}`, 409);
   res.json(it);
 }));
-// Add a piece to stock.
-r.post('/api/stock', h(async (req, res) => {
-  const b = req.body, huid = String(b.huid || '').trim().toUpperCase() || null;
+// Check a stock piece (new or edited). id = the piece being edited, so its own HUID is not a duplicate.
+async function checkStock(b, id = 0) {
+  const huid = String(b.huid || '').trim().toUpperCase() || null;
   if (!['gold', 'silver'].includes(b.metal)) throw bad('Metal galat hai');
   if (!(b.metal === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).includes(b.purity)) throw bad('Purity galat hai');
   if (huid && !/^[A-Z0-9]{6}$/.test(huid)) throw bad('HUID 6 akshar/ank ka hota hai');
   const item = String(b.item || '').trim(); if (!item) throw bad('Saamaan ka naam likho');
   const gross = toMg(b.gross), less = toMg(b.less), pcs = Math.max(1, Number(b.pcs) || 1);
   if (!(gross > 0) || less < 0 || less >= gross) throw bad('Weight galat hai');
-  if (huid && await one('SELECT id FROM stock WHERE huid=?', [huid])) throw bad('Ye HUID pehle se stock register mein hai');
+  if (huid && await one('SELECT id FROM stock WHERE huid=? AND id<>?', [huid, id])) throw bad('Ye HUID pehle se stock register mein hai');
+  return { huid, metal: b.metal, purity: b.purity, item, pcs, gross, less, note: String(b.note || '').slice(0, 250) };
+}
+// Add a piece to stock.
+r.post('/api/stock', h(async (req, res) => {
+  const x = await checkStock(req.body);
   const ins = await q('INSERT INTO stock (huid, metal, purity, item, pcs, gross_mg, less_mg, net_mg, note, user_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
-    [huid, b.metal, b.purity, item, pcs, gross, less, gross - less, String(b.note || '').slice(0, 250), req.user.id]);
-  await audit(req.user.id, 'stock_add', 'stock', ins.insertId, { huid, item, gross });
+    [x.huid, x.metal, x.purity, x.item, x.pcs, x.gross, x.less, x.gross - x.less, x.note, req.user.id]);
+  await audit(req.user.id, 'stock_add', 'stock', ins.insertId, { huid: x.huid, item: x.item, gross: x.gross });
   res.json({ id: ins.insertId });
+}));
+// Owner: correct a piece that is still in the shop or on approval (a sold piece is fixed through its bill).
+r.put('/api/stock/:id', owner, h(async (req, res) => {
+  const x = await checkStock(req.body, Number(req.params.id));
+  const u = await q(`UPDATE stock SET huid=?, metal=?, purity=?, item=?, pcs=?, gross_mg=?, less_mg=?, net_mg=?, note=? WHERE id=? AND status IN ('in','approval')`,
+    [x.huid, x.metal, x.purity, x.item, x.pcs, x.gross, x.less, x.gross - x.less, x.note, req.params.id]);
+  if (!u.affectedRows) throw bad('Sirf dukaan mein rakha ya approval wala saamaan badal sakte hain');
+  await audit(req.user.id, 'stock_edit', 'stock', req.params.id, x);
+  res.json({ ok: true });
+}));
+// Owner: delete a piece entered by mistake (DELETE typed). A sold piece belongs to its bill and stays.
+r.delete('/api/stock/:id', owner, h(async (req, res) => {
+  sureDelete(req.body);
+  const it = await one('SELECT * FROM stock WHERE id=?', [req.params.id]);
+  if (!it) throw bad('Saamaan nahi mila', 404);
+  if (it.status === 'sold') throw bad('Ye saamaan bill par bik chuka hai. Pehle bill badlo ya delete karo.');
+  await q(`DELETE FROM stock WHERE id=? AND status<>'sold'`, [it.id]);
+  await audit(req.user.id, 'stock_delete', 'stock', it.id, it);
+  res.json({ ok: true });
 }));
 // Owner: piece left the shop without a bill (melted, given to karigar, lost) - reason required.
 r.post('/api/stock/:id/out', owner, h(async (req, res) => {

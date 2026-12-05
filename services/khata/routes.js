@@ -3,7 +3,7 @@
 import express from 'express';
 import { q, one, pool, tx, audit, getSettings } from '../../shared/db.js';
 import { aging, girviInterest, toPaise, toMg, toBp, karigarBalance } from '../../shared/calc.js';
-import { h, bad, owner, todayIST, addDays, MODES_IN, MOBILE } from '../../shared/http.js';
+import { h, bad, owner, todayIST, addDays, MODES_IN, MOBILE, sureDelete } from '../../shared/http.js';
 import { upsertParty, openBills, cashToday, udhaarList } from '../../shared/khata.js';
 import { importRows, importTemplate } from './importer.js';
 
@@ -26,6 +26,34 @@ r.get('/api/parties/:id', h(async (req, res) => {
   let bal = 0; for (const r of rows) { bal += Number(r.debit) - Number(r.credit); r.balance = bal; }
   const bills = await openBills(p.id);
   res.json({ party: p, ledger: rows, balance: bal, aging: aging(rows.map(r => ({ ...r, debit: Number(r.debit), credit: Number(r.credit) })), todayIST()), openBills: bills });
+}));
+
+// Owner: correct a party's name, mobile, address, GSTIN, PAN. Old bills keep the details printed on them.
+r.put('/api/parties/:id', owner, h(async (req, res) => {
+  const b = req.body, name = String(b.name || '').trim(), mobile = String(b.mobile || '').trim();
+  const gstin = String(b.gstin || '').trim().toUpperCase(), pan = String(b.pan || '').trim().toUpperCase();
+  if (!name || !MOBILE.test(mobile)) throw bad('Party ka naam aur sahi 10 ank ka mobile chahiye');
+  if (gstin && !/^\d{2}[A-Z0-9]{13}$/.test(gstin)) throw bad('GSTIN galat hai');
+  if (pan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)) throw bad('PAN galat hai');
+  if (await one('SELECT id FROM parties WHERE mobile=? AND id<>?', [mobile, req.params.id])) throw bad('Is mobile se doosri party pehle se hai');
+  const u = await q('UPDATE parties SET name=?, mobile=?, address=?, gstin=?, pan=?, state_code=? WHERE id=?',
+    [name, mobile, String(b.address || '').trim(), gstin, pan, String(b.state_code || (gstin ? gstin.slice(0, 2) : '')).trim(), req.params.id]);
+  if (!u.affectedRows) throw bad('Party nahi mili', 404);
+  await audit(req.user.id, 'party_edit', 'party', req.params.id, { name, mobile });
+  res.json({ ok: true });
+}));
+// Owner: delete a party made by mistake (DELETE typed). Only when nothing is written against it.
+r.delete('/api/parties/:id', owner, h(async (req, res) => {
+  sureDelete(req.body);
+  const p = await one('SELECT * FROM parties WHERE id=?', [req.params.id]);
+  if (!p) throw bad('Party nahi mili', 404);
+  const used = await one(`SELECT (SELECT COUNT(*) FROM ledger WHERE party_id=?) + (SELECT COUNT(*) FROM invoices WHERE party_id=?)
+    + (SELECT COUNT(*) FROM purchases WHERE party_id=?) + (SELECT COUNT(*) FROM payments WHERE party_id=?) + (SELECT COUNT(*) FROM girvi WHERE party_id=?) n`, Array(5).fill(p.id));
+  if (Number(used.n)) throw bad('Is party ke bill / khata entries hain, isliye delete nahi hogi. Pehle wo entries hatao, ya naam-mobile badal do.');
+  await q('DELETE FROM udhaar_followups WHERE party_id=?', [p.id]);
+  await q('DELETE FROM parties WHERE id=?', [p.id]);
+  await audit(req.user.id, 'party_delete', 'party', p.id, p);
+  res.json({ ok: true });
 }));
 
 // ---------- payments (jama / diya) ----------
@@ -56,6 +84,48 @@ r.post('/api/payments', h(async (req, res) => {
     return { id: r.insertId, ref };
   });
   res.json(out);
+}));
+
+// A payment entered in the party khata (ref RC-<id>). Bill-time, voucher, girvi and karigar money is changed through those pages.
+async function khataPayment(c, id) {
+  const p = await one('SELECT * FROM payments WHERE id=? FOR UPDATE', [id], c);
+  const l = p && await one(`SELECT * FROM ledger WHERE ref_type='payment' AND ref_no=? FOR UPDATE`, ['RC-' + p.id], c);
+  if (!p || !l) throw bad('Ye khata payment nahi mila (bill ya voucher ka paisa us bill / voucher ko badal kar theek karo)', 404);
+  return { p, l };
+}
+// Owner: correct amount, mode or note of a khata payment, any day.
+r.put('/api/payments/:id', owner, h(async (req, res) => {
+  const amount = toPaise(req.body.amount), mode = req.body.mode, note = String(req.body.note || '').trim().slice(0, 200);
+  if (!(amount > 0)) throw bad('Amount sahi bharo');
+  if (!MODES_IN.includes(mode)) throw bad('Mode galat hai');
+  const settings = await getSettings();
+  await tx(async c => {
+    const { p, l } = await khataPayment(c, req.params.id);
+    if (p.invoice_id) { // still not more than what was open on that bill
+      const b = await one(`SELECT i.udhaar - COALESCE((SELECT SUM(credit) FROM ledger WHERE invoice_id=i.id AND ref_type='payment' AND id<>?),0) open_amount FROM invoices i WHERE i.id=?`, [l.id, p.invoice_id], c);
+      if (b && amount > Number(b.open_amount)) throw bad(`Is bill par sirf ₹${(Number(b.open_amount) / 100).toFixed(2)} baaki tha`);
+    }
+    if (p.direction === 'in' && mode === 'cash') {
+      const party = await one('SELECT mobile FROM parties WHERE id=?', [p.party_id], c);
+      const others = await cashToday(c, p.party_id, party?.mobile, String(p.date).slice(0, 10)) - (p.mode === 'cash' && !p.cancelled ? Number(p.amount) : 0);
+      if (amount + others >= settings.rules.cash_limit) throw bad('Ek aadmi se ek din mein ₹2 lakh ya zyada cash nahi le sakte (269ST)');
+    }
+    await q('UPDATE payments SET mode=?, amount=?, note=? WHERE id=?', [mode, amount, note, p.id], c);
+    await q('UPDATE ledger SET debit=?, credit=?, note=? WHERE id=?', [p.direction === 'out' ? amount : 0, p.direction === 'in' ? amount : 0, `${mode}${note ? ' · ' + note : ''}`, l.id], c);
+    await audit(req.user.id, 'payment_edit', 'payment', l.ref_no, { before: { amount: p.amount, mode: p.mode, note: p.note }, after: { amount, mode, note } }, c);
+  });
+  res.json({ ok: true });
+}));
+// Owner: delete a khata payment entered by mistake (DELETE typed). The audit log keeps a copy.
+r.delete('/api/payments/:id', owner, h(async (req, res) => {
+  sureDelete(req.body);
+  await tx(async c => {
+    const { p, l } = await khataPayment(c, req.params.id);
+    await q('DELETE FROM ledger WHERE id=?', [l.id], c);
+    await q('DELETE FROM payments WHERE id=?', [p.id], c);
+    await audit(req.user.id, 'payment_delete', 'payment', l.ref_no, { payment: p, ledger: l }, c);
+  });
+  res.json({ ok: true });
 }));
 
 // ---------- udhaar ----------

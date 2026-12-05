@@ -167,7 +167,7 @@ async function billForm(kind) {
     <td><input data-p="lines.${i}.rate" value="${esc(l.rate)}" inputmode="decimal" aria-label="Rate" ${isOwner() ? '' : 'disabled'} placeholder="${board(metal, l.purity) ? M(board(metal, l.purity).paise_per_g) : 'rate nahi'}"></td>
     <td class="n" id="amt-${i}">—</td>
     <td><button type="button" class="btn small danger" data-act="rm-line" data-i="${i}" aria-label="Line hatao">×</button></td></tr>`).join('');
-  const lineHead = '<tr><th>Gehna</th><th>Purity</th><th class="wide">HUID</th><th>Gross g</th><th>Stone/less g</th><th>Making</th><th></th><th>Pcs</th><th>Stone ₹</th><th>Hallmark ₹</th><th>Discount ₹</th><th>Rate ₹/g</th><th class="n">Amount</th><th></th></tr>';
+  const lineHead = '<tr><th>Gehna</th><th>Purity</th><th class="wide">HUID</th><th>Gross g</th><th>Stone/less g</th><th>Making</th><th>Making kitna</th><th>Pcs</th><th>Stone ₹</th><th>Hallmark ₹</th><th>Discount ₹</th><th>Rate ₹/g</th><th class="n">Amount</th><th></th></tr>';
   const oldRows = () => st.oldLines.map((o, i) => `<tr>
     <td><select data-p="oldLines.${i}.metal" aria-label="Metal">${opt('gold', 'Gold', o.metal)}${opt('silver', 'Chandi', o.metal)}</select></td>
     <td><input data-p="oldLines.${i}.desc" value="${esc(o.desc)}" aria-label="Description"></td>
@@ -202,7 +202,7 @@ async function billForm(kind) {
         <div class="card"><h2><span class="tag silver">Chandi</span> gehne</h2><div class="scroll"><table class="lines"><thead>${lineHead}</thead><tbody>${lineRows('silver')}</tbody></table></div>
           <button type="button" class="btn small" data-act="add-silver">+ Chandi line</button></div>
         <div class="card"><h2>Purana gold / chandi (exchange, minus)</h2>
-          ${st.oldLines.length ? `<div class="scroll"><table class="lines"><thead><tr><th>Metal</th><th>Gehna</th><th>Gross g</th><th>Less g</th><th>Purity %</th><th>Wastage/cut</th><th></th><th>Rate (24K/999)</th><th class="n">Fine g</th><th class="n">Value</th><th></th></tr></thead><tbody>${oldRows()}</tbody></table></div>` : ''}
+          ${st.oldLines.length ? `<div class="scroll"><table class="lines"><thead><tr><th>Metal</th><th>Gehna</th><th>Gross g</th><th>Less g</th><th>Purity %</th><th>Wastage/cut</th><th>Kitna</th><th>Rate (24K/999)</th><th class="n">Fine g</th><th class="n">Value</th><th></th></tr></thead><tbody>${oldRows()}</tbody></table></div>` : ''}
           <button type="button" class="btn small" data-act="add-old">+ Purana gold/chandi</button></div>
         ${kind === 'invoice' ? `<div class="card"><h2>Payment</h2>${payRows()}
           <button type="button" class="btn small" data-act="add-pay">+ Mode</button>
@@ -449,7 +449,7 @@ async function purchaseForm() {
   const rt = await api('/api/rates');
   const r24 = rt.rates.find(r => r.metal === 'gold' && r.purity === '24K'), r999 = rt.rates.find(r => r.metal === 'silver' && r.purity === '999');
   const draw = () => {
-    document.getElementById('pl').innerHTML = `<div class="scroll"><table class="lines"><thead><tr><th>Metal</th><th>Gehna</th><th>Gross g</th><th>Less g</th><th>Purity %</th><th>Wastage/cut</th><th></th><th class="n">Value</th><th></th></tr></thead><tbody>
+    document.getElementById('pl').innerHTML = `<div class="scroll"><table class="lines"><thead><tr><th>Metal</th><th>Gehna</th><th>Gross g</th><th>Less g</th><th>Purity %</th><th>Wastage/cut</th><th>Kitna</th><th class="n">Value</th><th></th></tr></thead><tbody>
       ${st.lines.map((o, i) => `<tr><td><select data-k="metal" data-i="${i}" aria-label="Metal">${opt('gold', 'Gold', o.metal)}${opt('silver', 'Chandi', o.metal)}</select></td>
       <td><input data-k="desc" data-i="${i}" value="${esc(o.desc)}" aria-label="Gehna"></td><td><input data-k="gross" data-i="${i}" value="${esc(o.gross)}" inputmode="decimal" aria-label="Gross"></td>
       <td><input data-k="less" data-i="${i}" value="${esc(o.less)}" inputmode="decimal" aria-label="Less"></td><td><input data-k="purity" data-i="${i}" value="${esc(o.purity)}" inputmode="decimal" aria-label="Purity"></td>
@@ -810,7 +810,7 @@ async function users() {
 async function auditView() {
   const rows = await api('/api/audit');
   main.innerHTML = top('Audit log') + `<div class="card"><p style="color:var(--muted)">Ye log koi badal ya mita nahi sakta.</p>${table(['Kab', 'Kisne', 'Kya', 'Kis par', 'Detail'],
-    rows.map(a => `<tr><td>${esc(a.at)}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td><td>${esc(a.entity)} ${esc(a.entity_id)}</td><td style="max-width:420px;word-break:break-word;font-size:12px">${esc(a.detail)}</td></tr>`))}</div>`;
+    rows.map(a => `<tr><td>${esc(a.at)}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td><td>${esc(a.entity)} ${esc(a.entity_id)}</td><td class="wide-cell" style="max-width:420px;word-break:break-word;font-size:12px">${esc(a.detail)}</td></tr>`))}</div>`;
 }
 
 // ---------------- AI munim ----------------
@@ -857,7 +857,9 @@ document.querySelectorAll('[data-w]').forEach(el => { el.hidden = !canWrite(); }
 addEventListener('hashchange', route);
 document.getElementById('menu').onclick = () => document.querySelector('.side').classList.toggle('open');
 // Phone: tables turn into cards; each cell shows its column name from the header.
-new MutationObserver(() => main.querySelectorAll('table.lines').forEach(t => {
+new MutationObserver(() => main.querySelectorAll('table:not(.sumbox)').forEach(t => {
+  if (t.closest('.inv, .doc')) return; // printed documents keep their table shape
+  if (!t.classList.contains('lines')) t.classList.add('stack');
   const h = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
   t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (h[i] && !td.dataset.label) td.dataset.label = h[i]; }));
 })).observe(main, { childList: true, subtree: true });

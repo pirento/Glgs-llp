@@ -1,0 +1,96 @@
+-- GLGS LLP jewellery software: MySQL schema. Money in paise (BIGINT), weight in milligram (INT).
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(60) NOT NULL UNIQUE,
+  name VARCHAR(120) NOT NULL,
+  role ENUM('owner','staff','ca') NOT NULL,
+  pass_hash VARCHAR(255) NOT NULL,
+  active TINYINT NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token CHAR(64) PRIMARY KEY,
+  user_id INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS settings (k VARCHAR(60) PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS rates (
+  metal ENUM('gold','silver') NOT NULL, purity VARCHAR(10) NOT NULL,
+  paise_per_g BIGINT NOT NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (metal, purity)
+);
+CREATE TABLE IF NOT EXISTS rate_history (
+  id INT AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  metal VARCHAR(10), purity VARCHAR(10), paise_per_g BIGINT, user_id INT
+);
+CREATE TABLE IF NOT EXISTS counters (series VARCHAR(30) PRIMARY KEY, n INT NOT NULL);
+CREATE TABLE IF NOT EXISTS parties (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL, mobile VARCHAR(15) NOT NULL UNIQUE,
+  address VARCHAR(255) DEFAULT '', gstin VARCHAR(15) DEFAULT '', state_code VARCHAR(2) DEFAULT '',
+  pan VARCHAR(10) DEFAULT '', created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS invoices (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  kind ENUM('invoice','quotation') NOT NULL,
+  number VARCHAR(20) NOT NULL UNIQUE,
+  date DATE NOT NULL,
+  party_id INT NULL,
+  customer_name VARCHAR(120) DEFAULT '', mobile VARCHAR(15) DEFAULT '',
+  address VARCHAR(255) DEFAULT '', gstin VARCHAR(15) DEFAULT '', pan VARCHAR(10) DEFAULT '',
+  state_code VARCHAR(2) DEFAULT '',
+  taxable BIGINT NOT NULL, cgst BIGINT NOT NULL, sgst BIGINT NOT NULL, igst BIGINT NOT NULL,
+  round_off BIGINT NOT NULL, total BIGINT NOT NULL, old_value BIGINT NOT NULL,
+  payable BIGINT NOT NULL, udhaar BIGINT NOT NULL DEFAULT 0, due_date DATE NULL,
+  status ENUM('active','cancelled','converted') NOT NULL DEFAULT 'active',
+  cancel_reason VARCHAR(255) DEFAULT '', cancelled_by INT NULL, cancelled_at DATETIME NULL,
+  valid_days INT DEFAULT 0, converted_to INT NULL, from_quotation INT NULL,
+  data JSON NOT NULL,
+  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (date), INDEX (party_id)
+);
+CREATE TABLE IF NOT EXISTS purchases (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  number VARCHAR(20) NOT NULL UNIQUE, date DATE NOT NULL, party_id INT NULL,
+  name VARCHAR(120) NOT NULL, mobile VARCHAR(15) NOT NULL, id_last4 VARCHAR(4) DEFAULT '',
+  test_method VARCHAR(20) DEFAULT '', data JSON NOT NULL, total BIGINT NOT NULL,
+  status ENUM('active','cancelled') NOT NULL DEFAULT 'active',
+  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (date)
+);
+-- Every rupee in or out. direction: in = shop received, out = shop paid.
+CREATE TABLE IF NOT EXISTS payments (
+  id INT AUTO_INCREMENT PRIMARY KEY, date DATE NOT NULL,
+  party_id INT NULL, invoice_id INT NULL, purchase_id INT NULL,
+  direction ENUM('in','out') NOT NULL, mode VARCHAR(12) NOT NULL, amount BIGINT NOT NULL,
+  note VARCHAR(255) DEFAULT '', cancelled TINYINT NOT NULL DEFAULT 0,
+  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (date)
+);
+-- Party khata. debit = party owes shop, credit = shop owes party / party paid.
+CREATE TABLE IF NOT EXISTS ledger (
+  id INT AUTO_INCREMENT PRIMARY KEY, date DATE NOT NULL, party_id INT NOT NULL,
+  ref_type VARCHAR(20) NOT NULL, ref_no VARCHAR(30) DEFAULT '', invoice_id INT NULL,
+  debit BIGINT NOT NULL DEFAULT 0, credit BIGINT NOT NULL DEFAULT 0, due_date DATE NULL,
+  note VARCHAR(255) DEFAULT '', import_batch INT NULL,
+  user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (party_id)
+);
+CREATE TABLE IF NOT EXISTS girvi (
+  id INT AUTO_INCREMENT PRIMARY KEY, old_no VARCHAR(30) NOT NULL UNIQUE, party_id INT NULL,
+  name VARCHAR(120) NOT NULL, mobile VARCHAR(15) DEFAULT '', address VARCHAR(255) DEFAULT '',
+  date DATE NOT NULL, item VARCHAR(255) NOT NULL, metal VARCHAR(30) NOT NULL,
+  gross_mg INT NOT NULL, net_mg INT NOT NULL, principal BIGINT NOT NULL,
+  rate_bp INT NOT NULL, paid BIGINT NOT NULL DEFAULT 0,
+  status ENUM('chalu','chhuda','neelam') NOT NULL, note VARCHAR(255) DEFAULT '',
+  released_on DATE NULL, import_batch INT NULL
+);
+CREATE TABLE IF NOT EXISTS import_batches (
+  id INT AUTO_INCREMENT PRIMARY KEY, kind VARCHAR(10) NOT NULL, rows_count INT NOT NULL,
+  undone TINYINT NOT NULL DEFAULT 0, user_id INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- Append-only: the app never updates or deletes rows here.
+CREATE TABLE IF NOT EXISTS audit (
+  id INT AUTO_INCREMENT PRIMARY KEY, at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  user_id INT NULL, action VARCHAR(40) NOT NULL, entity VARCHAR(30) DEFAULT '',
+  entity_id VARCHAR(30) DEFAULT '', detail TEXT
+);

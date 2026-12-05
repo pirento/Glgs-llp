@@ -1,0 +1,61 @@
+import mysql from 'mysql2/promise';
+import fs from 'node:fs';
+
+export const pool = mysql.createPool({
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT || 3306),
+  user: process.env.DB_USER || 'glgs',
+  password: process.env.DB_PASS || '',
+  database: process.env.DB_NAME || 'glgs',
+  connectionLimit: 8,
+  dateStrings: true,
+  supportBigNumbers: true,
+  multipleStatements: true,
+  timezone: '+05:30',
+});
+
+export const q = async (sql, params = [], conn = pool) => (await conn.query(sql, params))[0];
+export const one = async (sql, params, conn) => (await q(sql, params, conn))[0];
+
+export async function tx(fn) {
+  const c = await pool.getConnection();
+  try { await c.beginTransaction(); const r = await fn(c); await c.commit(); return r; }
+  catch (e) { await c.rollback(); throw e; }
+  finally { c.release(); }
+}
+
+export async function migrate() {
+  await pool.query(fs.readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+}
+
+export const audit = (userId, action, entity, entityId, detail, conn) =>
+  q('INSERT INTO audit (user_id, action, entity, entity_id, detail) VALUES (?,?,?,?,?)',
+    [userId ?? null, action, entity || '', String(entityId ?? ''), typeof detail === 'string' ? detail : JSON.stringify(detail ?? '')], conn);
+
+// Next number in a per-financial-year series, e.g. SS/26-27/0001. Row lock prevents duplicates.
+export async function nextNumber(conn, prefix, fy) {
+  const series = `${prefix}/${fy}`;
+  await q('INSERT IGNORE INTO counters (series, n) VALUES (?, 0)', [series], conn);
+  const row = await one('SELECT n FROM counters WHERE series=? FOR UPDATE', [series], conn);
+  await q('UPDATE counters SET n=? WHERE series=?', [row.n + 1, series], conn);
+  return `${series}/${String(row.n + 1).padStart(4, '0')}`;
+}
+
+export const DEFAULT_SETTINGS = {
+  shop: { name: 'GLGS LLP', tagline: 'Gold & Silver Jewellers', address: '', phone: '', gstin: '', state_code: '09', logo: '' },
+  bank: { account_name: '', bank: '', account_no: '', ifsc: '', branch: '' },
+  upi: { id: '', payee: '', qr: true },
+  gst: { rate_bp: 300, hsn_gold: '7113', hsn_silver: '7113' },
+  oldgold: { default_cut_type: 'pct', default_cut: '2', default_test: 'XRF' },
+  bill: { invoice_prefix: 'SS', quotation_prefix: 'QT', purchase_prefix: 'PV', quotation_valid_days: 3,
+    terms: 'Goods once sold will not be taken back. Subject to local jurisdiction.', format: 'a4' },
+  udhaar: { due_days: 30, reminder: 'Namaste {name} ji, aapka ₹{amount} baaki hai. — GLGS LLP' },
+  rules: { cash_limit: 20000000, pan_limit: 20000000, staff_discount_limit: 100000 },
+};
+
+export async function getSettings() {
+  const rows = await q('SELECT k, v FROM settings');
+  const s = structuredClone(DEFAULT_SETTINGS);
+  for (const r of rows) if (s[r.k]) Object.assign(s[r.k], JSON.parse(r.v));
+  return s;
+}

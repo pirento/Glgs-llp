@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg } from '../src/calc.js';
+
+test('plan doc example: 22K haar = 1,10,262', () => {
+  const b = computeBill({ lines: [{ metal: 'gold', purity: '22K', gross: '10.000', rate: 1000000, wastage: '2', making: '500', makingType: 'per_g', hallmark: '50' }] });
+  assert.equal(b.lines[0].metal, 10000000);
+  assert.equal(b.lines[0].wastage, 200000);
+  assert.equal(b.lines[0].making, 500000);
+  assert.equal(b.taxable, 10705000);
+  assert.equal(b.cgst, 160575);
+  assert.equal(b.sgst, 160575);
+  assert.equal(b.roundOff, 50);
+  assert.equal(b.total, 11026200);
+});
+
+test('IGST for other state', () => {
+  const b = computeBill({ interState: true, lines: [{ metal: 'gold', purity: '22K', gross: '10', rate: 1000000 }] });
+  assert.equal(b.igst, 300000); assert.equal(b.cgst, 0);
+});
+
+test('silver payal example: 6,750 before GST', () => {
+  const l = saleLine({ metal: 'silver', purity: '925', gross: '50.000', rate: 12000, making: '15' });
+  assert.equal(l.amount, 675000);
+});
+
+test('old gold % cut: 78,277.70', () => {
+  const o = oldLine({ metal: 'gold', gross: '8.000', purity: '91.6', rate: 1090000, cut: '2' });
+  assert.equal(o.fine_mg, 7328);
+  assert.equal(o.value, 7827770);
+});
+
+test('old gold gram cut: fine 7.145 g', () => {
+  const o = oldLine({ metal: 'gold', gross: '8.000', purity: '91.6', rate: 1090000, cutType: 'g', cut: '0.200' });
+  assert.equal(o.fine_mg, 7145);
+});
+
+test('exchange + split payment leaves udhaar', () => {
+  const b = computeBill({
+    lines: [{ metal: 'gold', purity: '22K', gross: '10', rate: 1000000 }],
+    oldLines: [{ metal: 'gold', gross: '8', purity: '91.6', rate: 1090000, cut: '2' }],
+    payments: [{ mode: 'cash', amount: '10000' }, { mode: 'upi', amount: '5000' }],
+  });
+  assert.equal(b.oldValue, 7827800);
+  assert.equal(b.payable, b.total - 7827800);
+  assert.equal(b.udhaar, b.payable - 1500000);
+  assert.throws(() => computeBill({ lines: [{ metal: 'gold', gross: '1', rate: 100 }], payments: [{ mode: 'cash', amount: '999' }] }), /zyada/);
+});
+
+test('helpers', () => {
+  assert.equal(fmtMoney(11026200), '1,10,262.00');
+  assert.equal(inWords(11026200), 'One Lakh Ten Thousand Two Hundred Sixty Two Rupees Only');
+  assert.equal(fyLabel('2026-12-05'), '26-27');
+  assert.equal(fyLabel('2027-03-31'), '26-27');
+  assert.equal(toMg('10.25'), 10250);
+  assert.throws(() => toMg('abc'));
+  const a = aging([{ date: '2026-01-01', debit: 1000, credit: 0 }, { date: '2026-12-01', debit: 500, credit: 0, due_date: '2026-12-03' }, { date: '2026-12-02', debit: 0, credit: 1200 }], '2026-12-05');
+  assert.deepEqual(a.buckets, { '0-30': 300, '31-60': 0, '61-90': 0, '90+': 0 });
+  assert.equal(a.overdue, true);
+  assert.equal(girviInterest({ principal: 4000000, rateBp: 200, from: '2025-01-10', to: '2025-03-10' }).interest, 160000);
+});

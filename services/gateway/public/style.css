@@ -364,27 +364,17 @@ a.pill, button.pill { text-decoration: none; color: inherit; background: transpa
 .ptab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ppanel .doc { margin: 0; }
 
-/* ---------- Udhaar page: list on the left, the chosen grahak on the right ---------- */
-.udh2 { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; align-items: start; }
-.ulist { position: sticky; top: 84px; max-height: calc(100vh - 100px); display: flex; flex-direction: column; }
-.ulist .toolbar { gap: 6px; } .ulist .pill { min-height: 34px; padding: 4px 10px; font-size: 13px; }
-.ucards { overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
-.ucard { border: 1px solid var(--rule); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
-.ucard:hover { border-color: var(--ink); }
-.ucard.on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--highlight) 10%, var(--card)); }
-.uc-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
-.uc-top a { text-decoration: none; overflow-wrap: anywhere; } .uc-top .num { color: var(--accent); }
-.uc-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
-.uc-act { margin-top: 8px; }
-.uempty { min-height: 240px; }
-.only-narrow { display: none; margin-bottom: 12px; }
-@media (max-width: 1099px) {
-  .udh2 { grid-template-columns: minmax(0, 1fr); }
-  .ulist { position: static; max-height: none; }
-  .udh2:not(.has-sel) .udetail { display: none; } /* phone/tablet: list first, profile on its own screen */
-  .udh2.has-sel .ulist, .ukpi.has-sel { display: none; }
-  .only-narrow { display: inline-flex; }
-}
+/* ---------- Udhaar page: one register of every grahak ---------- */
+.ubar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.ubar input[type=search] { width: 260px; max-width: 100%; }
+table.ureg tbody tr { cursor: pointer; }
+table.ureg tbody tr:hover td { background: color-mix(in srgb, var(--highlight) 12%, var(--card)); }
+table.ureg td { vertical-align: middle; } table.ureg td.n b { color: var(--accent); }
+table.ureg tfoot th { border-top: 2px solid var(--ink); font-size: 15px; }
+.uacts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
+@media (max-width: 760px) { table.ureg .opt { display: none; } .ubar > div:last-child, .ubar input[type=search] { width: 100%; } }
+.print-only { display: none; } @media print { .print-only { display: block; margin: 0 0 10px; } }
+@media (max-width: 640px) { table.ureg tfoot { display: none; } /* the total is in the box on top */ }
 @media (max-width: 640px) {
   .prof-head { grid-template-columns: minmax(0, 1fr); }
   .bal { text-align: left; }
@@ -399,7 +389,7 @@ a.pill, button.pill { text-decoration: none; color: inherit; background: transpa
 .fixchk { white-space: nowrap; } table.lines .fixchk input, .fixchk input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
 .fixrate { display: block; padding: 6px; border-radius: 8px; background: color-mix(in srgb, var(--highlight) 35%, transparent); font-weight: 700; font-variant-numeric: tabular-nums; }
 .advcard { border-color: var(--highlight); }
-@media print { .ukpi, .ptabs, .udh2 .ulist { display: none !important; } .udh2 { display: block; } .ppanel.card { border: 0; padding: 0; } }
+@media print { .ptabs { display: none !important; } .ppanel.card { border: 0; padding: 0; } }
 
 /* ---------- Dashboard (its own calmer look; the other pages keep theirs) ---------- */
 .dash { --r: 12px; --rc: 8px; --head: var(--font); --line: color-mix(in srgb, var(--ink) 22%, transparent); }
@@ -450,7 +440,6 @@ a.pill, button.pill { text-decoration: none; color: inherit; background: transpa
 @media (max-width: 640px) { .dash .mini { grid-template-columns: 1fr 1fr; } }
 /* udhaar: jama form in two rows; phone keeps the list near the top */
 .jgrid .span2 { grid-column: span 2; }
-@media (max-width: 1099px) { .top.has-sel .toolbar { display: none; } }
 @media (max-width: 640px) {
   .ukpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px; }
   .ukpi .kpi { padding: 10px 12px; } .ukpi .kpi b { font-size: 17px; } .ukpi .kpi span { font-size: 12px; }

@@ -907,63 +907,63 @@ async function refreshBadge() {
   try { const s = await api('/api/udhaar/summary'); b.textContent = s.todo; b.hidden = !s.todo; b.title = `${s.todo} party ko aaj yaad dilana / vaada dekhna hai`; } catch { b.hidden = true; }
 }
 
-// Udhaar page: totals on top, then the customer list on the left and the chosen customer's profile on the right
-// (#/udhaar/<party id>). On a phone the list and the profile are separate screens.
+// Udhaar page (#/udhaar): totals on top, then one register (bahi) of every grahak with baaki.
+// A line opens that grahak's full profile on its own page (#/udhaar/<party id>).
 async function udhaar(sel) {
-  const id = sel ? Number(sel) : null;
+  if (sel) {
+    main.innerHTML = `<a class="btn small noprint" href="#/udhaar" style="margin-bottom:12px">← Udhaar register</a><div id="uprof"></div>`;
+    await renderProfile(document.getElementById('uprof'), Number(sel));
+    // "Jama" in the register: open the jama form right away
+    if (sessionStorage.getItem('uopen') === sel) { sessionStorage.removeItem('uopen'); document.querySelector('.prof-head [data-pa=jama]')?.click(); }
+    return;
+  }
   const all = (await api('/api/udhaar')).filter(u => u.balance > 0);
   const todo = all.filter(u => TODO.includes(u.next));
   const sum = list => list.reduce((x, u) => x + u.balance, 0);
   const FILTERS = { todo: ['Aaj ka kaam', u => TODO.includes(u.next)], all: ['Sab', () => true], overdue: ['Overdue', u => u.overdue], vaada: ['Vaada wale', u => u.promise && u.next !== 'ok'] };
   let f = sessionStorage.getItem('uf'); if (!FILTERS[f]) f = todo.length ? 'todo' : 'all';
-  const chosen = id && all.find(u => u.id === id);
-  if (chosen && !FILTERS[f][1](chosen)) f = 'all'; // e.g. opened from the dashboard: show its card too
-  // Computer: no grahak chosen yet -> open the first one of the list, so the page is never half empty.
-  const first = all.filter(FILTERS[f][1])[0];
-  if (!id && first && matchMedia('(min-width: 1100px)').matches) { history.replaceState(null, '', '#/udhaar/' + first.id); return udhaar(first.id); }
-  main.innerHTML = top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button>').replace('class="top"', `class="top ${id ? 'has-sel' : ''}"`) + `
-    <div class="grid g4 ukpi ${id ? 'has-sel' : ''}" style="margin-bottom:16px">
+  main.innerHTML = top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button><button class="btn" onclick="print()">Print</button>') + `
+    <h2 class="print-only">${esc(S.shop.name)}: Udhaar register · ${dmy(today())}</h2>
+    <div class="grid g4 ukpi" style="margin-bottom:16px">
       <div class="kpi dark"><span>Kul udhaar baaki</span><b>₹${M(sum(all))}</b><small>${all.length} grahak</small></div>
       <div class="kpi"><span>Overdue (due date nikal gayi)</span><b>₹${M(sum(all.filter(u => u.overdue)))}</b><small>${all.filter(u => u.overdue).length} grahak</small></div>
       <div class="kpi"><span>Aaj ka kaam</span><b>${todo.length} grahak</b><small>Yaad dilana ${all.filter(u => u.next === 'remind').length} · vaada ${all.filter(u => u.next.startsWith('promise')).length}</small></div>
       <div class="kpi"><span>Vaade aage ke</span><b>${all.filter(u => u.next === 'wait').length} grahak</b><small>₹${M(sum(all.filter(u => u.next === 'wait')))} aane wala</small></div>
     </div>
-    <div class="udh2 ${id ? 'has-sel' : ''}">
-      <div class="card ulist noprint">
+    <div class="card">
+      <div class="ubar noprint">
         <div class="toolbar" role="radiogroup" aria-label="Kaunse dikhayein">${Object.entries(FILTERS).map(([k, [label, fn]]) => `<label class="pill"><input type="radio" name="uf" value="${k}" ${k === f ? 'checked' : ''}> ${label} (${all.filter(fn).length})</label>`).join('')}</div>
-        <label for="uq" class="sr">Naam ya mobile</label><input id="uq" type="search" placeholder="Naam ya mobile se dhoondo" value="${esc(sessionStorage.getItem('uq') || '')}" style="margin:10px 0">
-        <div id="ulist" class="ucards"></div>
+        <div><label for="uq" class="sr">Naam ya mobile</label><input id="uq" type="search" placeholder="Naam ya mobile se dhoondo" value="${esc(sessionStorage.getItem('uq') || '')}"></div>
       </div>
-      <div class="udetail" id="udetail">${id ? '<a class="btn small only-narrow noprint" href="#/udhaar">← Udhaar list</a><div id="uprof"></div>' : `<div class="card uempty">
-        <h2>Kisi grahak par click karo</h2><p class="muted">Uska poora profile yahin khulega: kitna baaki, kaunse bill khule, kab kitna jama kiya, advance aur diary.
-        Paisa aaye (thoda ya poora) to profile mein <b>Jama karo</b> dabao.</p>
-        <p class="muted">WhatsApp dabane par message bhara hua khulta hai, app "reminder bheja" apne aap likh leti hai. Overdue grahak ko har ${S.udhaar.remind_every_days || 7} din par dobara yaad dilane ko kehti hai; vaada likhne par us din tak "Aaj ka kaam" mein nahi aata.</p></div>`}</div>
+      <p class="muted noprint" style="margin:8px 0 0">Line par click karo: grahak ka poora khata khulega. Paisa aaye to <b>Jama</b> dabao.</p>
+      <div id="ureg"></div>
     </div>`;
 
   const draw = () => {
     const s = document.getElementById('uq').value.trim().toLowerCase();
     const rows = all.filter(FILTERS[f][1]).filter(u => !s || u.name.toLowerCase().includes(s) || String(u.mobile).includes(s));
-    document.getElementById('ulist').innerHTML = rows.map(u => {
-      const [label, cls] = NEXT[u.next];
-      return `<div class="ucard ${u.id === id ? 'on' : ''}" data-go="${u.id}">
-        <div class="uc-top"><a href="#/udhaar/${u.id}" ${u.id === id ? 'aria-current="true"' : ''}><b>${esc(u.name)}</b></a><b class="num">₹${M(u.balance)}</b></div>
-        <div class="uc-sub">${esc(u.mobile)} · ${u.oldestDays ?? 0} din${u.overdue ? ' <span class="tag bad">Overdue</span>' : ''}${label ? ` <span class="tag ${cls}">${label}</span>` : ''}</div>
-        <div class="uc-sub">${u.lastPaid ? `Aakhri jama ₹${M(u.lastPaid.amount)} · ${dmy(u.lastPaid.date)}` : 'Abhi kuch jama nahi'}${u.promise && u.next !== 'ok' ? ` · Vaada ${vaadaText(u)}` : ''}</div>
-        ${TODO.includes(u.next) ? `<div class="uc-act">${remindBtn(u)}</div>` : ''}</div>`;
-    }).join('') || `<p class="muted">${f === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Kisi ka udhaar baaki nahi'}</p>`;
+    document.getElementById('ureg').innerHTML = `<div class="scroll"><table class="ureg"><thead><tr>
+      <th>Grahak</th><th class="n">Baaki ₹</th><th class="n">Din</th><th>Haalat</th><th class="opt">Vaada</th><th class="opt">Aakhri jama</th><th class="noprint"><span class="sr">Kaam</span></th></tr></thead>
+      <tbody>${rows.map(u => {
+        const [label, cls] = NEXT[u.next];
+        return `<tr data-go="${u.id}"><td><a href="#/udhaar/${u.id}"><b>${esc(u.name)}</b></a><br><small class="muted">${esc(u.mobile)}</small></td>
+          <td class="n"><b>${M(u.balance)}</b></td><td class="n">${u.oldestDays ?? 0}</td>
+          <td>${u.overdue ? '<span class="tag bad">Overdue</span> ' : ''}${label ? `<span class="tag ${cls}">${label}</span>` : ''}</td>
+          <td class="opt">${u.promise && u.next !== 'ok' ? vaadaText(u) : '—'}</td>
+          <td class="opt">${u.lastPaid ? `₹${M(u.lastPaid.amount)}<br><small class="muted">${dmy(u.lastPaid.date)}</small>` : '<span class="muted">kuch nahi</span>'}</td>
+          <td class="noprint"><div class="uacts">${remindBtn(u)}${canWrite() ? `<a class="btn small" href="#/udhaar/${u.id}" data-jama="${u.id}">Jama</a>` : ''}</div></td></tr>`;
+      }).join('') || `<tr><td colspan="7" class="muted">${f === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Koi grahak nahi mila'}</td></tr>`}</tbody>
+      ${rows.length ? `<tfoot><tr><th>Kul (${rows.length} grahak)</th><th class="n">${M(sum(rows))}</th><th colspan="5"></th></tr></tfoot>` : ''}</table></div>`;
   };
   main.onchange = e => { if (e.target.name === 'uf') { f = e.target.value; sessionStorage.setItem('uf', f); draw(); } };
   main.oninput = e => { if (e.target.id === 'uq') { sessionStorage.setItem('uq', e.target.value); draw(); } };
-  // A click anywhere on a card opens that customer (links and the WhatsApp button keep their own job).
-  document.getElementById('ulist').onclick = e => {
-    const c = e.target.closest('[data-go]'); if (!c || e.target.closest('a, button')) return;
-    location.hash = '#/udhaar/' + c.dataset.go;
+  // A click anywhere on a line opens that grahak (links and buttons keep their own job).
+  document.getElementById('ureg').onclick = e => {
+    const j = e.target.closest('[data-jama]'); if (j) { sessionStorage.setItem('uopen', j.dataset.jama); return; }
+    const r = e.target.closest('[data-go]'); if (!r || e.target.closest('a, button')) return;
+    location.hash = '#/udhaar/' + r.dataset.go;
   };
   draw();
-  if (id) {
-    await renderProfile(document.getElementById('uprof'), id);
-    if (matchMedia('(max-width: 1099px)').matches) scrollTo(0, 0);
-  }
 }
 
 // ---------------- advance (jama) and rate fix ----------------

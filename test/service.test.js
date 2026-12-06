@@ -3,9 +3,21 @@ import assert from 'node:assert/strict';
 import { trustGateway, encodeUser, SECRET_HEADER, USER_HEADER } from '../shared/service.js';
 
 const run = headers => {
-  const req = { headers }, out = {};
-  const res = { status(c) { out.status = c; return this; }, json(b) { out.body = b; return this; } };
-  trustGateway(req, res, () => { out.next = true; });
+  const req = { headers },
+    out = {};
+  const res = {
+    status(c) {
+      out.status = c;
+      return this;
+    },
+    json(b) {
+      out.body = b;
+      return this;
+    },
+  };
+  trustGateway(req, res, () => {
+    out.next = true;
+  });
   return { ...out, user: req.user };
 };
 
@@ -24,7 +36,20 @@ test('service only trusts the gateway secret', () => {
 
 test('CSV: text that Excel would run as a formula is made plain, numbers stay numbers', async () => {
   const { toCsv } = await import('../services/reports/reports.js');
-  const csv = toCsv({ title: 'T', summary: [], sections: [{ title: '', columns: ['a', 'b', 'c', 'd'], rows: [['=HYPERLINK("x")', '+91 98', -500, '-12.50'], ['@SUM(A1)', 'Ram, Shyam', '-cmd', 'ok']] }] });
+  const csv = toCsv({
+    title: 'T',
+    summary: [],
+    sections: [
+      {
+        title: '',
+        columns: ['a', 'b', 'c', 'd'],
+        rows: [
+          ['=HYPERLINK("x")', '+91 98', -500, '-12.50'],
+          ['@SUM(A1)', 'Ram, Shyam', '-cmd', 'ok'],
+        ],
+      },
+    ],
+  });
   const lines = csv.split('\r\n');
   assert.equal(lines.at(-2), `"'=HYPERLINK(""x"")",'+91 98,-500,-12.50`);
   assert.equal(lines.at(-1), `'@SUM(A1),"Ram, Shyam",'-cmd,ok`);

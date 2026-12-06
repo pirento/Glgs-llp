@@ -42,7 +42,12 @@ app.get('/calc.js', (req, res) => res.type('js').sendFile(new URL('../../shared/
 
 // For the host's uptime check: is the app up and the database answering?
 app.get('/health', async (req, res) => {
-  try { await pool.query('SELECT 1'); res.json({ ok: true }); } catch { res.status(503).json({ ok: false }); }
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true });
+  } catch {
+    res.status(503).json({ ok: false });
+  }
 });
 app.use(publicRoutes);
 app.use('/api', requireLogin);
@@ -52,12 +57,15 @@ function proxyTo(baseUrl, name) {
   const target = new URL(baseUrl);
   return (req, res) => {
     const headers = { ...req.headers, host: target.host, [SECRET_HEADER]: process.env.INTERNAL_SECRET, [USER_HEADER]: encodeUser(req.user) };
-    delete headers.cookie; delete headers.authorization; // services never see the login token
+    delete headers.cookie;
+    delete headers.authorization; // services never see the login token
     const up = http.request({ hostname: target.hostname, port: target.port, path: req.originalUrl, method: req.method, headers }, r => {
       res.writeHead(r.statusCode, r.headers);
       r.pipe(res);
     });
-    up.on('error', () => { if (!res.headersSent) res.status(503).json({ error: `${name} service abhi band hai. Thodi der baad try karo.` }); });
+    up.on('error', () => {
+      if (!res.headersSent) res.status(503).json({ error: `${name} service abhi band hai. Thodi der baad try karo.` });
+    });
     req.pipe(up);
   };
 }
@@ -67,13 +75,17 @@ if (MODE === 'all') {
   app.use(express.json({ limit: '5mb' }));
   for (const name of Object.keys(SERVICES)) app.use((await import(`../${name}/routes.js`)).default);
 } else if (MODE === 'gateway') {
-  if (!process.env.INTERNAL_SECRET || process.env.INTERNAL_SECRET.length < 24) { console.error('INTERNAL_SECRET (24+ character) set karo'); process.exit(1); }
+  if (!process.env.INTERNAL_SECRET || process.env.INTERNAL_SECRET.length < 24) {
+    console.error('INTERNAL_SECRET (24+ character) set karo');
+    process.exit(1);
+  }
   for (const [name, s] of Object.entries(SERVICES)) {
     const url = process.env[`${name.toUpperCase()}_URL`] || `http://localhost:${s.port}`;
     for (const p of s.paths) app.use(p, proxyTo(url, name));
   }
 } else {
-  console.error(`MODE galat hai: ${MODE} (all ya gateway)`); process.exit(1);
+  console.error(`MODE galat hai: ${MODE} (all ya gateway)`);
+  process.exit(1);
 }
 
 app.use('/api', notFound);
@@ -81,7 +93,10 @@ app.use(errorHandler);
 
 if (process.env.NODE_ENV === 'production') {
   const missing = ['CLERK_PUBLISHABLE_KEY', 'CLERK_AUTHORIZED_PARTIES', 'DB_PASS'].filter(k => !process.env[k]);
-  if (missing.length) { console.error(`Production mein ye .env mein zaroori hai: ${missing.join(', ')}`); process.exit(1); }
+  if (missing.length) {
+    console.error(`Production mein ye .env mein zaroori hai: ${missing.join(', ')}`);
+    process.exit(1);
+  }
 }
 process.on('unhandledRejection', err => console.error('unhandledRejection', err));
 
@@ -90,7 +105,8 @@ startBackupSchedule(); // one backup file per day, see shared/backup.js
 const port = Number(process.env.PORT || 3000);
 const server = app.listen(port, () => console.log(`GLGS LLP gateway (${MODE}): http://localhost:${port}`));
 // On restart/deploy: finish requests already running (a bill being saved), then close the database.
-for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => {
-  server.close(() => pool.end().finally(() => process.exit(0)));
-  setTimeout(() => process.exit(0), 10000).unref();
-});
+for (const sig of ['SIGTERM', 'SIGINT'])
+  process.once(sig, () => {
+    server.close(() => pool.end().finally(() => process.exit(0)));
+    setTimeout(() => process.exit(0), 10000).unref();
+  });

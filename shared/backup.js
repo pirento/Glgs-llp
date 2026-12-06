@@ -22,8 +22,15 @@ export const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR || 'backups');
 const KEEP = Number(process.env.BACKUP_KEEP || 30); // how many old files to keep on the server
 const NAME = /^glgs-\d{4}-\d{2}-\d{2}-\d{4}(\d{2})?\.json\.gz$/; // only names we made are ever read or served
 
-const tables = async conn => (await q(`SELECT table_name t FROM information_schema.tables
-  WHERE table_schema=DATABASE() AND table_type='BASE TABLE' ORDER BY table_name`, [], conn)).map(r => r.t);
+const tables = async conn =>
+  (
+    await q(
+      `SELECT table_name t FROM information_schema.tables
+  WHERE table_schema=DATABASE() AND table_type='BASE TABLE' ORDER BY table_name`,
+      [],
+      conn,
+    )
+  ).map(r => r.t);
 const PAGE = 2000; // rows read from the database at a time
 
 // Write a backup file now. Returns { name, size, rows }.
@@ -39,9 +46,12 @@ export async function makeBackup() {
     await new Promise(r => setTimeout(r, 1000));
   }
   const c = await pool.getConnection();
-  const gz = zlib.createGzip(), out = fs.createWriteStream(file + '.tmp');
+  const gz = zlib.createGzip(),
+    out = fs.createWriteStream(file + '.tmp');
   gz.pipe(out);
-  const write = async text => { if (!gz.write(text)) await once(gz, 'drain'); };
+  const write = async text => {
+    if (!gz.write(text)) await once(gz, 'drain');
+  };
   let rows = 0;
   try {
     // One snapshot for every table: a bill saved while the backup runs is either fully in it or not at all.
@@ -58,9 +68,16 @@ export async function makeBackup() {
       }
     }
     await c.query('COMMIT');
-  } catch (e) { gz.destroy(); out.destroy(); fs.rmSync(file + '.tmp', { force: true }); throw e; }
-  finally { c.release(); }
-  gz.end(); await finished(out);
+  } catch (e) {
+    gz.destroy();
+    out.destroy();
+    fs.rmSync(file + '.tmp', { force: true });
+    throw e;
+  } finally {
+    c.release();
+  }
+  gz.end();
+  await finished(out);
   fs.renameSync(file + '.tmp', file); // a half-written file never looks like a real backup
   pruneBackups();
   return { name, size: fs.statSync(file).size, rows };
@@ -69,13 +86,18 @@ export async function makeBackup() {
 // Newest first: [{ name, size, at }]
 export function listBackups() {
   if (!fs.existsSync(BACKUP_DIR)) return [];
-  return fs.readdirSync(BACKUP_DIR).filter(n => NAME.test(n))
-    .map(n => { const st = fs.statSync(path.join(BACKUP_DIR, n)); return { name: n, size: st.size, at: st.mtime.toISOString() }; })
+  return fs
+    .readdirSync(BACKUP_DIR)
+    .filter(n => NAME.test(n))
+    .map(n => {
+      const st = fs.statSync(path.join(BACKUP_DIR, n));
+      return { name: n, size: st.size, at: st.mtime.toISOString() };
+    })
     .sort((a, b) => b.name.localeCompare(a.name));
 }
 
 // Full path of a backup file, or null when the name is not one of ours (stops ../ tricks).
-export const backupPath = name => NAME.test(name) && fs.existsSync(path.join(BACKUP_DIR, name)) ? path.join(BACKUP_DIR, name) : null;
+export const backupPath = name => (NAME.test(name) && fs.existsSync(path.join(BACKUP_DIR, name)) ? path.join(BACKUP_DIR, name) : null);
 
 function pruneBackups() {
   for (const b of listBackups().slice(KEEP)) fs.rmSync(path.join(BACKUP_DIR, b.name), { force: true });
@@ -93,7 +115,10 @@ async function* backupRows(file, head = {}) {
       first = false;
       if (x.app !== 'glgs-llp' || (x.version !== 2 && !x.tables)) throw new Error('Ye GLGS ka backup file nahi hai');
       head.created_at = x.created_at;
-      if (x.tables) { for (const [t, rows] of Object.entries(x.tables)) for (const r of rows) yield [t, r]; return; }
+      if (x.tables) {
+        for (const [t, rows] of Object.entries(x.tables)) for (const r of rows) yield [t, r];
+        return;
+      }
       continue;
     }
     yield x;
@@ -103,7 +128,8 @@ async function* backupRows(file, head = {}) {
 
 // What is inside a backup file: { created_at, counts: { table: rows } }. Also checks the file is ours and readable to the end.
 export async function readBackup(file) {
-  const head = {}, counts = {};
+  const head = {},
+    counts = {};
   for await (const [t] of backupRows(file, head)) counts[t] = (counts[t] || 0) + 1;
   return { created_at: head.created_at, counts };
 }
@@ -111,24 +137,34 @@ export async function readBackup(file) {
 // Replace every table with the rows in the backup file, in one transaction: either all of it comes back or nothing changes.
 // Tables in the backup that this version no longer has are skipped; new tables not in the backup are emptied.
 export async function restoreBackup(file, userId = null) {
-  const counts = {}, head = {};
+  const counts = {},
+    head = {};
   await tx(async c => {
     const have = new Set(await tables(c));
     await q('SET FOREIGN_KEY_CHECKS=0', [], c);
     for (const t of have) await q(`DELETE FROM \`${t}\``, [], c);
-    let table = null, batch = [];
+    let table = null,
+      batch = [];
     const cols = {};
-    const flush = async () => { // 500 rows per INSERT keeps each query small
+    const flush = async () => {
+      // 500 rows per INSERT keeps each query small
       if (!batch.length) return;
-      const real = cols[table] ||= new Set((await q(`SHOW COLUMNS FROM \`${table}\``, [], c)).map(x => x.Field));
+      const real = (cols[table] ||= new Set((await q(`SHOW COLUMNS FROM \`${table}\``, [], c)).map(x => x.Field)));
       const keys = Object.keys(batch[0]).filter(k => real.has(k)); // only real columns: a tampered file cannot inject SQL, an old one skips dropped columns
-      await q(`INSERT INTO \`${table}\` (${keys.map(k => `\`${k}\``).join(',')}) VALUES ?`,
-        [batch.map(r => keys.map(k => r[k] !== null && typeof r[k] === 'object' ? JSON.stringify(r[k]) : r[k]))], c);
-      counts[table] = (counts[table] || 0) + batch.length; batch = [];
+      await q(
+        `INSERT INTO \`${table}\` (${keys.map(k => `\`${k}\``).join(',')}) VALUES ?`,
+        [batch.map(r => keys.map(k => (r[k] !== null && typeof r[k] === 'object' ? JSON.stringify(r[k]) : r[k])))],
+        c,
+      );
+      counts[table] = (counts[table] || 0) + batch.length;
+      batch = [];
     };
     for await (const [t, r] of backupRows(file, head)) {
       if (!have.has(t)) continue;
-      if (t !== table || batch.length >= 500) { await flush(); table = t; }
+      if (t !== table || batch.length >= 500) {
+        await flush();
+        table = t;
+      }
       batch.push(r);
     }
     await flush();
@@ -148,7 +184,9 @@ export function startBackupSchedule() {
         const b = await makeBackup();
         console.log(`Roz ka backup bana: ${b.name} (${b.rows} rows)`);
       }
-    } catch (e) { console.error('Backup nahi bana:', e.message); }
+    } catch (e) {
+      console.error('Backup nahi bana:', e.message);
+    }
   };
   check();
   setInterval(check, 3600e3).unref(); // unref: the timer never keeps the process alive on its own

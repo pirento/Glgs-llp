@@ -18,8 +18,11 @@ export function trustGateway(req, res, next) {
   const got = String(req.headers[SECRET_HEADER] || '');
   if (!secret || got.length !== secret.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(secret)))
     return res.status(401).json({ error: 'Sirf gateway se request aa sakti hai' });
-  try { req.user = JSON.parse(Buffer.from(String(req.headers[USER_HEADER] || ''), 'base64url').toString('utf8')); }
-  catch { return res.status(401).json({ error: 'User header galat hai' }); }
+  try {
+    req.user = JSON.parse(Buffer.from(String(req.headers[USER_HEADER] || ''), 'base64url').toString('utf8'));
+  } catch {
+    return res.status(401).json({ error: 'User header galat hai' });
+  }
   if (!req.user?.id || !['owner', 'staff', 'ca'].includes(req.user.role)) return res.status(401).json({ error: 'User header galat hai' });
   next();
 }

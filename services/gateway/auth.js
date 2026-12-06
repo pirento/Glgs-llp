@@ -7,10 +7,17 @@ import { q, one, audit } from '../../shared/db.js';
 // and maps it to a local user row (role). No passwords are stored here.
 const PK = process.env.CLERK_PUBLISHABLE_KEY || '';
 // pk_test_<base64("pleasing-crane-3591.clerk.accounts.dev$")> -> Clerk Frontend API host
-export const CLERK_HOST = PK ? Buffer.from(PK.split('_')[2] || '', 'base64').toString().replace(/\$$/, '') : '';
+export const CLERK_HOST = PK
+  ? Buffer.from(PK.split('_')[2] || '', 'base64')
+      .toString()
+      .replace(/\$$/, '')
+  : '';
 const jwks = CLERK_HOST ? createRemoteJWKSet(new URL(`https://${CLERK_HOST}/.well-known/jwks.json`)) : null;
 export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'glgs.jewellers.llp@gmail.com').toLowerCase();
-const PARTIES = (process.env.CLERK_AUTHORIZED_PARTIES || '').split(',').map(s => s.trim()).filter(Boolean);
+const PARTIES = (process.env.CLERK_AUTHORIZED_PARTIES || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
 
 const fail = (msg, status, code) => Object.assign(new Error(msg), { status, code });
 
@@ -20,7 +27,9 @@ export async function verifyToken(token) {
     const { payload } = await jwtVerify(token, jwks, { issuer: `https://${CLERK_HOST}`, clockTolerance: 5 });
     if (PARTIES.length && !PARTIES.includes(payload.azp)) throw new Error('azp');
     return payload;
-  } catch { throw fail('Login karo', 401, 'login'); }
+  } catch {
+    throw fail('Login karo', 401, 'login');
+  }
 }
 
 // Header only (no cookie): so no other site can make the browser act for a logged-in user.
@@ -34,7 +43,8 @@ export async function userFor(p) {
   if (p.two_factor !== true && p.two_factor !== 'true') throw fail('Pehle 2FA (authenticator app) chalu karo', 403, 'mfa_required');
   const email = String(p.email || '').toLowerCase();
   let u = await one('SELECT * FROM users WHERE clerk_id=?', [p.sub]);
-  if (!u && email) { // first login of an invited email: link it to this Clerk account
+  if (!u && email) {
+    // first login of an invited email: link it to this Clerk account
     u = await one('SELECT * FROM users WHERE email=? AND clerk_id IS NULL', [email]);
     if (u) await q(`UPDATE users SET clerk_id=?, name=IF(name='', ?, name) WHERE id=?`, [p.sub, p.name || '', u.id]);
     else if (email === ADMIN_EMAIL) {

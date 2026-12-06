@@ -14,7 +14,10 @@ const [cmd, file] = process.argv.slice(2);
 await migrate(); // tables must exist before we read or fill them
 
 if (cmd === 'restore') {
-  if (!file) { console.error('File ka naam do: npm run restore -- backups/glgs-....json.gz'); process.exit(1); }
+  if (!file) {
+    console.error('File ka naam do: npm run restore -- backups/glgs-....json.gz');
+    process.exit(1);
+  }
   const info = await readBackup(file);
   console.log(`Backup ki tareekh: ${info.created_at}`);
   for (const [t, n] of Object.entries(info.counts)) console.log(`  ${t.padEnd(20)} ${n} rows`);
@@ -23,7 +26,11 @@ if (cmd === 'restore') {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const ok = (await rl.question('Abhi ka SAARA data is file ke data se badal jayega. Pakka? "RESTORE" likho: ')).trim() === 'RESTORE';
   rl.close();
-  if (!ok) { console.log('Kuch nahi badla.'); await closeDb(); process.exit(0); }
+  if (!ok) {
+    console.log('Kuch nahi badla.');
+    await closeDb();
+    process.exit(0);
+  }
   await restoreBackup(file);
   console.log('Restore ho gaya. App ko ek baar restart karo.');
 } else {

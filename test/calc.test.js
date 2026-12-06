@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { computeBill, oldLine, saleLine, inWords, fmtMoney, fyLabel, aging, girviInterest, toMg, karigarBalance, udhaarNext } from '../shared/calc.js';
 
 test('22K haar, no wastage on new gold: 1,09,747', () => {
-  const b = computeBill({ lines: [{ metal: 'gold', purity: '22K', gross: '10.000', rate: 1000000, wastage: '2', making: '500', makingType: 'per_g', stone: '1500', hallmark: '50' }] });
+  const b = computeBill({
+    lines: [{ metal: 'gold', purity: '22K', gross: '10.000', rate: 1000000, wastage: '2', making: '500', makingType: 'per_g', stone: '1500', hallmark: '50' }],
+  });
   assert.equal(b.lines[0].metal, 10000000);
   assert.equal(b.lines[0].wastage, undefined); // ignored even if sent
   assert.equal(b.lines[0].making, 500000);
@@ -14,7 +16,8 @@ test('22K haar, no wastage on new gold: 1,09,747', () => {
 
 test('IGST for other state', () => {
   const b = computeBill({ interState: true, lines: [{ metal: 'gold', purity: '22K', gross: '10', rate: 1000000 }] });
-  assert.equal(b.igst, 300000); assert.equal(b.cgst, 0);
+  assert.equal(b.igst, 300000);
+  assert.equal(b.cgst, 0);
 });
 
 test('silver payal example: 6,750 before GST', () => {
@@ -37,7 +40,10 @@ test('exchange + split payment leaves udhaar', () => {
   const b = computeBill({
     lines: [{ metal: 'gold', purity: '22K', gross: '10', rate: 1000000 }],
     oldLines: [{ metal: 'gold', gross: '8', purity: '91.6', rate: 1090000, cut: '2' }],
-    payments: [{ mode: 'cash', amount: '10000' }, { mode: 'upi', amount: '5000' }],
+    payments: [
+      { mode: 'cash', amount: '10000' },
+      { mode: 'upi', amount: '5000' },
+    ],
   });
   assert.equal(b.oldValue, 7827800);
   assert.equal(b.payable, b.total - 7827800);
@@ -52,7 +58,14 @@ test('helpers', () => {
   assert.equal(fyLabel('2027-03-31'), '26-27');
   assert.equal(toMg('10.25'), 10250);
   assert.throws(() => toMg('abc'));
-  const a = aging([{ date: '2026-01-01', debit: 1000, credit: 0 }, { date: '2026-12-01', debit: 500, credit: 0, due_date: '2026-12-03' }, { date: '2026-12-02', debit: 0, credit: 1200 }], '2026-12-05');
+  const a = aging(
+    [
+      { date: '2026-01-01', debit: 1000, credit: 0 },
+      { date: '2026-12-01', debit: 500, credit: 0, due_date: '2026-12-03' },
+      { date: '2026-12-02', debit: 0, credit: 1200 },
+    ],
+    '2026-12-05',
+  );
   assert.deepEqual(a.buckets, { '0-30': 300, '31-60': 0, '61-90': 0, '90+': 0 });
   assert.equal(a.overdue, true);
   assert.equal(girviInterest({ principal: 4000000, rateBp: 200, from: '2025-01-10', to: '2025-03-10' }).interest, 160000);

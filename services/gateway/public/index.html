@@ -1,80 +1,110 @@
-<!DOCTYPE html>
+<!doctype html>
 <!-- Home page with the login (Clerk). After login it opens /app. -->
 <html lang="hi-Latn">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GLGS JEWELLERS LLP — Billing aur hisaab</title>
-<meta name="description" content="GLGS JEWELLERS LLP ka apna software: gold aur chandi billing, purana gold, GST, udhaar khata, girvi aur reports.">
-<link rel="icon" href="/logo.svg" type="image/svg+xml">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#12394A">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css">
-</head>
-<body>
-<div class="home">
-  <div class="orb a" aria-hidden="true"></div><div class="orb b" aria-hidden="true"></div><div class="orb c" aria-hidden="true"></div>
-  <nav>
-    <a class="brand" href="/"><span class="lockup"><img src="/logo.svg" alt=""><span><b>GLGS Jewellers</b><small>Gold &amp; Silver · Billing</small></span></span></a>
-    <a class="btn small" href="#login">Login</a>
-  </nav>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GLGS JEWELLERS LLP — Billing aur hisaab</title>
+    <meta name="description" content="GLGS JEWELLERS LLP ka apna software: gold aur chandi billing, purana gold, GST, udhaar khata, girvi aur reports." />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#12394A" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="home">
+      <div class="orb a" aria-hidden="true"></div>
+      <div class="orb b" aria-hidden="true"></div>
+      <div class="orb c" aria-hidden="true"></div>
+      <nav>
+        <a class="brand" href="/"
+          ><span class="lockup"
+            ><img src="/logo.svg" alt="" /><span><b>GLGS Jewellers</b><small>Gold &amp; Silver · Billing</small></span></span
+          ></a
+        >
+        <a class="btn small" href="#login">Login</a>
+      </nav>
 
-  <section class="hero">
-    <div class="rise">
-      <span class="eyebrow">Gold · Chandi · Hisaab</span>
-      <h1 class="hero-title">Dukaan ka poora hisaab, <mark>ek jagah.</mark></h1>
-      <p class="lead">Gold aur chandi ka GST bill, purana gold weight aur wastage/cut ke saath, ek bill mein cash + UPI + udhaar, girvi ka byaaj aur har party ka khata. Saari calculation paise tak pakki.</p>
-      <ul class="points">
-        <li>Rate board 24K–14K + chandi</li><li>GST invoice + quotation</li><li>Purana gold exchange</li>
-        <li>UPI QR bill par</li><li>Udhaar khata</li><li>Girvi byaaj</li><li>Reports PDF / Excel</li>
-      </ul>
-      <div class="hero-stats">
-        <div><b>3%</b><span>GST apne aap, CGST/SGST ya IGST</span></div>
-        <div><b>0.001 g</b><span>Weight milligram tak</span></div>
-        <div><b>2FA</b><span>Har login par authenticator code</span></div>
-      </div>
+      <section class="hero">
+        <div class="rise">
+          <span class="eyebrow">Gold · Chandi · Hisaab</span>
+          <h1 class="hero-title">Dukaan ka poora hisaab, <mark>ek jagah.</mark></h1>
+          <p class="lead">
+            Gold aur chandi ka GST bill, purana gold weight aur wastage/cut ke saath, ek bill mein cash + UPI + udhaar, girvi ka byaaj aur har party ka khata.
+            Saari calculation paise tak pakki.
+          </p>
+          <ul class="points">
+            <li>Rate board 24K–14K + chandi</li>
+            <li>GST invoice + quotation</li>
+            <li>Purana gold exchange</li>
+            <li>UPI QR bill par</li>
+            <li>Udhaar khata</li>
+            <li>Girvi byaaj</li>
+            <li>Reports PDF / Excel</li>
+          </ul>
+          <div class="hero-stats">
+            <div><b>3%</b><span>GST apne aap, CGST/SGST ya IGST</span></div>
+            <div><b>0.001 g</b><span>Weight milligram tak</span></div>
+            <div><b>2FA</b><span>Har login par authenticator code</span></div>
+          </div>
+        </div>
+
+        <div class="login-card rise" id="login">
+          <div id="signin"><p class="muted">Login load ho raha hai…</p></div>
+          <div id="state" hidden></div>
+          <small>Owner, staff aur CA — sabka login yahin se. Email par code aur authenticator app (2FA) se.</small>
+        </div>
+      </section>
+      <footer>© GLGS JEWELLERS LLP · glgs.jewellers.llp@gmail.com</footer>
     </div>
+    <script type="module">
+      import { loadClerk, token } from '/clerk.js';
+      const box = document.getElementById('signin'),
+        state = document.getElementById('state');
+      const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+      function show(html) {
+        box.hidden = true;
+        state.hidden = false;
+        state.innerHTML = html;
+      }
 
-    <div class="login-card rise" id="login">
-      <div id="signin"><p class="muted">Login load ho raha hai…</p></div>
-      <div id="state" hidden></div>
-      <small>Owner, staff aur CA — sabka login yahin se. Email par code aur authenticator app (2FA) se.</small>
-    </div>
-  </section>
-  <footer>© GLGS JEWELLERS LLP · glgs.jewellers.llp@gmail.com</footer>
-</div>
-<script type="module">
-import { loadClerk, token } from '/clerk.js';
-const box = document.getElementById('signin'), state = document.getElementById('state');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function show(html) { box.hidden = true; state.hidden = false; state.innerHTML = html; }
-
-async function check(Clerk, fresh) {
-  const r = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + await token(fresh) } });
-  if (r.ok) { location.href = '/app'; return; }
-  const d = await r.json().catch(() => ({}));
-  const mfa = d.code === 'mfa_required';
-  show(`<h2>${mfa ? '2FA lagana zaroori hai' : 'Andar nahi ja sakte'}</h2>
+      async function check(Clerk, fresh) {
+        const r = await fetch('/api/me', { headers: { Authorization: 'Bearer ' + (await token(fresh)) } });
+        if (r.ok) {
+          location.href = '/app';
+          return;
+        }
+        const d = await r.json().catch(() => ({}));
+        const mfa = d.code === 'mfa_required';
+        show(`<h2>${mfa ? '2FA lagana zaroori hai' : 'Andar nahi ja sakte'}</h2>
     <p>${esc(d.error || 'Dikkat aayi')}</p>
     ${mfa ? '<ol><li>Neeche "2FA lagao" dabao → Security → Two-step verification → Authenticator app.</li><li>Google Authenticator / Microsoft Authenticator se QR scan karo aur backup codes sambhal ke rakho.</li><li>Phir "Ho gaya, aage chalo" dabao.</li></ol>' : ''}
     <div class="toolbar">${mfa ? '<button class="btn primary" id="mfa">2FA lagao</button><button class="btn" id="again">Ho gaya, aage chalo</button>' : ''}
     <button class="btn" id="out">Logout</button></div>`);
-  document.getElementById('out').onclick = () => Clerk.signOut({ redirectUrl: '/' });
-  if (mfa) {
-    document.getElementById('mfa').onclick = () => Clerk.openUserProfile();
-    document.getElementById('again').onclick = () => check(Clerk, true);
-  }
-}
+        document.getElementById('out').onclick = () => Clerk.signOut({ redirectUrl: '/' });
+        if (mfa) {
+          document.getElementById('mfa').onclick = () => Clerk.openUserProfile();
+          document.getElementById('again').onclick = () => check(Clerk, true);
+        }
+      }
 
-try {
-  const Clerk = await loadClerk();
-  if (Clerk.user) await check(Clerk);
-  else { box.innerHTML = ''; Clerk.mountSignIn(box, { forceRedirectUrl: '/', signUpForceRedirectUrl: '/' }); }
-} catch (e) { show(`<h2>Login</h2><p class="err">${esc(e.message)}</p>`); }
-</script>
-</body>
+      try {
+        const Clerk = await loadClerk();
+        if (Clerk.user) await check(Clerk);
+        else {
+          box.innerHTML = '';
+          Clerk.mountSignIn(box, { forceRedirectUrl: '/', signUpForceRedirectUrl: '/' });
+        }
+      } catch (e) {
+        show(`<h2>Login</h2><p class="err">${esc(e.message)}</p>`);
+      }
+    </script>
+  </body>
 </html>

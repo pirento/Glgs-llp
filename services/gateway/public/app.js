@@ -158,6 +158,10 @@ const NAV_PARENT = {
   '/labels/': '/stock',
 };
 // Draw the page for the current address. Runs on every address change.
+// Spinner + skeleton while a page loads; CSS shows it only after 150 ms, so fast pages never flicker.
+const LOADER =
+  '<div class="loading" role="status"><div class="lrow"><span class="spin" aria-hidden="true"></span>Load ho raha hai…</div><div class="sk" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>';
+
 async function route() {
   NAV++;
   // "#/reports/bills?from=...&q=..." -> path "/reports/bills", filters in PARAMS
@@ -179,7 +183,7 @@ async function route() {
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
-      main.innerHTML = '<p style="color:var(--muted)">Load ho raha hai…</p>';
+      main.innerHTML = LOADER;
       try {
         await fn(...m.slice(1));
       } catch (e) {

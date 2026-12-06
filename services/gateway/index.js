@@ -10,6 +10,7 @@ import { migrate, pool } from '../../shared/db.js';
 import { errorHandler, notFound, gzipJson } from '../../shared/http.js';
 import { USER_HEADER, SECRET_HEADER, encodeUser } from '../../shared/service.js';
 import { publicRoutes, requireLogin, accountRoutes } from './routes.js';
+import { CLERK_HOST } from './auth.js';
 import { startBackupSchedule } from '../../shared/backup.js';
 
 // Which service owns which API path. Same table is used in both run modes.
@@ -26,13 +27,22 @@ export const SERVICES = {
 // MODE=gateway: services run as separate processes; this gateway forwards to <NAME>_URL (e.g. BILLING_URL).
 const MODE = process.env.MODE || 'all';
 
+// Scripts only from this site, Clerk (login) and Clerk's bot checks (cdn.protect.clerk.com, Cloudflare): an injected <script> or onclick never runs.
+const CSP = [
+  `script-src 'self' ${CLERK_HOST ? 'https://' + CLERK_HOST : ''} https://cdn.protect.clerk.com https://challenges.cloudflare.com`,
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 const app = express();
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   next();

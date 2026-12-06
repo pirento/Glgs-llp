@@ -15,6 +15,7 @@ import zlib from 'node:zlib';
 import readline from 'node:readline';
 import { once } from 'node:events';
 import { finished } from 'node:stream/promises';
+import { offsiteOn, uploadBackup } from './offsite.js';
 import { pool, q, one, tx, audit } from './db.js';
 import { todayIST } from './http.js';
 
@@ -80,7 +81,14 @@ export async function makeBackup() {
   await finished(out);
   fs.renameSync(file + '.tmp', file); // a half-written file never looks like a real backup
   pruneBackups();
-  return { name, size: fs.statSync(file).size, rows };
+  // Copy to the cloud bucket when one is set up. Its failure never loses the backup: the file is already on the server.
+  const offsite = offsiteOn()
+    ? await uploadBackup(file, name).then(
+        () => 'ok',
+        e => e.message,
+      )
+    : null;
+  return { name, size: fs.statSync(file).size, rows, offsite };
 }
 
 // Newest first: [{ name, size, at }]
@@ -182,7 +190,7 @@ export function startBackupSchedule() {
     try {
       if (!listBackups().some(b => b.name.startsWith(`glgs-${todayIST()}`))) {
         const b = await makeBackup();
-        console.log(`Roz ka backup bana: ${b.name} (${b.rows} rows)`);
+        console.log(`Roz ka backup bana: ${b.name} (${b.rows} rows)${b.offsite ? ', cloud: ' + b.offsite : ''}`);
       }
     } catch (e) {
       console.error('Backup nahi bana:', e.message);

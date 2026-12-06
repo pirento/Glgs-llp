@@ -76,7 +76,15 @@ export async function advanceState(id, conn, { exceptInvoice = 0, lock = false }
 // Everyone who owes the shop (or whom the shop owes), with how old the money is and what to do next.
 // The database first picks the parties whose khata does not add up to 0 (index ledger.party_bal); only their rows are read.
 // partyId: only that one party (its profile), so the page does not fetch everyone.
-export async function udhaarList(partyId = 0) {
+// Requests that arrive while the full list is being built (dashboard + menu badge on first load) share that one build.
+// Never cached after it finishes, so a new payment always shows. Callers must not change the rows they get.
+let building = null;
+export function udhaarList(partyId = 0) {
+  if (partyId) return buildUdhaarList(partyId);
+  return (building ||= buildUdhaarList(0).finally(() => (building = null)));
+}
+
+async function buildUdhaarList(partyId) {
   const today = todayIST(),
     settings = await getSettings();
   const ids = (await q('SELECT party_id FROM ledger WHERE ? = 0 OR party_id = ? GROUP BY party_id HAVING SUM(debit - credit) <> 0', [partyId, partyId])).map(

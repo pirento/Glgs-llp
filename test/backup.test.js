@@ -60,3 +60,49 @@ test('big JSON answers are gzipped, small ones are not', async () => {
   assert.deepEqual((await run({ ok: 1 })).plain, { ok: 1 });
   assert.deepEqual((await run(big, '')).plain, big);
 });
+
+test('cloud backup: signature matches AWS SigV4 (value from @smithy/signature-v4)', async () => {
+  const { signPut } = await import('../shared/offsite.js');
+  const cfg = {
+    endpoint: 'https://abc123.r2.cloudflarestorage.com/',
+    bucket: 'glgs-backup',
+    region: 'auto',
+    keyId: 'AKIDEXAMPLE',
+    secret: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY',
+  };
+  const { url, headers } = signPut(cfg, 'glgs-2026-12-06-154500.json.gz', Buffer.from('hello backup'), new Date('2026-12-06T10:15:00Z'));
+  assert.equal(url.href, 'https://abc123.r2.cloudflarestorage.com/glgs-backup/glgs-2026-12-06-154500.json.gz');
+  assert.match(headers.authorization, /Signature=88cbc11ea33794654e3f8baaae5a73800457ecd26d169fd4b14cfd1ffa6e648b$/);
+});
+
+test('cloud backup: file goes up with a PUT; a refusal is an error', async () => {
+  const http = await import('node:http');
+  const { uploadBackup, offsiteOn } = await import('../shared/offsite.js');
+  const got = [];
+  const srv = http.createServer((req, res) => {
+    const parts = [];
+    req
+      .on('data', c => parts.push(c))
+      .on('end', () => {
+        got.push({ method: req.method, url: req.url, body: Buffer.concat(parts).toString(), auth: req.headers.authorization });
+        res.statusCode = req.url.includes('deny') ? 403 : 200;
+        res.end(req.url.includes('deny') ? '<Error>AccessDenied</Error>' : '');
+      });
+  });
+  await new Promise(ok => srv.listen(0, ok));
+  Object.assign(process.env, {
+    BACKUP_S3_ENDPOINT: `http://127.0.0.1:${srv.address().port}`,
+    BACKUP_S3_BUCKET: 'b',
+    BACKUP_S3_KEY_ID: 'k',
+    BACKUP_S3_SECRET: 's',
+  });
+  assert.equal(offsiteOn(), true);
+  const f = path.join(dir, 'up.json.gz');
+  fs.writeFileSync(f, 'DATA');
+  await uploadBackup(f, 'up.json.gz');
+  assert.deepEqual([got[0].method, got[0].url, got[0].body], ['PUT', '/b/up.json.gz', 'DATA']);
+  assert.match(got[0].auth, /^AWS4-HMAC-SHA256 Credential=k\/\d{8}\/auto\/s3\/aws4_request/);
+  await assert.rejects(uploadBackup(f, 'deny.json.gz'), /Cloud backup: 403 <Error>AccessDenied/);
+  srv.close();
+  for (const k of ['BACKUP_S3_ENDPOINT', 'BACKUP_S3_BUCKET', 'BACKUP_S3_KEY_ID', 'BACKUP_S3_SECRET']) delete process.env[k];
+});

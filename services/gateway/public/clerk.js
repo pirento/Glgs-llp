@@ -11,18 +11,20 @@ export const APPEARANCE = {
 export async function loadClerk() {
   const cfg = await fetch('/api/config').then(r => r.json());
   if (!cfg.publishableKey) throw new Error('Login abhi set nahi hai: server ki .env mein CLERK_PUBLISHABLE_KEY daalo.');
-  if (!window.Clerk)
-    await new Promise((ok, no) => {
+  // Clerk 6: the core (clerk-js) and the sign-in / profile screens (ui) are two files.
+  const load = (src, key) =>
+    new Promise((ok, no) => {
       const s = document.createElement('script');
-      s.src = `https://${cfg.clerkHost}/npm/@clerk/clerk-js@5/dist/clerk.browser.js`;
+      s.src = `https://${cfg.clerkHost}/npm/${src}`;
       s.crossOrigin = 'anonymous';
       s.async = true;
-      s.dataset.clerkPublishableKey = cfg.publishableKey;
+      if (key) s.dataset.clerkPublishableKey = cfg.publishableKey;
       s.onload = ok;
       s.onerror = () => no(new Error('Login service load nahi hua. Internet check karke page dobara kholo.'));
       document.head.append(s);
     });
-  await window.Clerk.load({ appearance: APPEARANCE });
+  if (!window.Clerk) await Promise.all([load('@clerk/ui@1/dist/ui.browser.js'), load('@clerk/clerk-js@6/dist/clerk.browser.js', true)]);
+  await window.Clerk.load({ appearance: APPEARANCE, ui: { ClerkUI: window.__internal_ClerkUICtor } });
   return window.Clerk;
 }
 

@@ -117,11 +117,13 @@ export async function restoreBackup(file, userId = null) {
     await q('SET FOREIGN_KEY_CHECKS=0', [], c);
     for (const t of have) await q(`DELETE FROM \`${t}\``, [], c);
     let table = null, batch = [];
+    const cols = {};
     const flush = async () => { // 500 rows per INSERT keeps each query small
       if (!batch.length) return;
-      const cols = Object.keys(batch[0]);
-      await q(`INSERT INTO \`${table}\` (${cols.map(k => `\`${k}\``).join(',')}) VALUES ?`,
-        [batch.map(r => cols.map(k => r[k] !== null && typeof r[k] === 'object' ? JSON.stringify(r[k]) : r[k]))], c);
+      const real = cols[table] ||= new Set((await q(`SHOW COLUMNS FROM \`${table}\``, [], c)).map(x => x.Field));
+      const keys = Object.keys(batch[0]).filter(k => real.has(k)); // only real columns: a tampered file cannot inject SQL, an old one skips dropped columns
+      await q(`INSERT INTO \`${table}\` (${keys.map(k => `\`${k}\``).join(',')}) VALUES ?`,
+        [batch.map(r => keys.map(k => r[k] !== null && typeof r[k] === 'object' ? JSON.stringify(r[k]) : r[k]))], c);
       counts[table] = (counts[table] || 0) + batch.length; batch = [];
     };
     for await (const [t, r] of backupRows(file, head)) {

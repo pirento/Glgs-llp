@@ -291,8 +291,12 @@ export async function runReport(name, ctx) {
   return { summary: [], ...r, from: ctx.from, to: ctx.to, dated: meta.filters.includes('date') };
 }
 
-// One CSV cell: quote it when it has a comma, quote or new line.
-const cell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+// One CSV cell: quote it when it has a comma, quote or new line. Text starting with = + - @ gets a ' so Excel shows it, never runs it.
+const cell = v => {
+  let s = String(v ?? '');
+  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^-?[\d.,]+$/.test(s)) s = "'" + s;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
 // Whole report as CSV: title, dates, summary, then each section with its header and total.
 export function toCsv(rep, filterText = '') {
   const out = [[rep.title, rep.dated ? `${rep.from} se ${rep.to}` : '', filterText]];

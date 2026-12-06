@@ -18,7 +18,7 @@ export async function verifyToken(token) {
   if (!jwks) throw fail('Login set nahi hai: .env mein CLERK_PUBLISHABLE_KEY daalo', 503);
   try {
     const { payload } = await jwtVerify(token, jwks, { issuer: `https://${CLERK_HOST}`, clockTolerance: 5 });
-    if (PARTIES.length && payload.azp && !PARTIES.includes(payload.azp)) throw new Error('azp');
+    if (PARTIES.length && !PARTIES.includes(payload.azp)) throw new Error('azp');
     return payload;
   } catch { throw fail('Login karo', 401, 'login'); }
 }

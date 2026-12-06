@@ -65,8 +65,8 @@ Purana database (username/password wala) apne aap email column ke saath upgrade 
 ## Production se pehle (checklist)
 
 1. **Clerk production**: Clerk dashboard mein production instance banao, apna domain (jaise billing.glgsjewellers.in) jodo, DNS records lagao. Nayi `pk_live_…` key `.env` ke `CLERK_PUBLISHABLE_KEY` mein, `sk_live_…` `CLERK_SECRET_KEY` mein. Production instance mein bhi: sign-up band (restricted), 2FA zaroori, session token claims (`email`, `name`, `two_factor`).
-2. `.env`: `ADMIN_EMAIL`, `DB_*`, `APP_URL=https://apna-domain`, `CLERK_AUTHORIZED_PARTIES=https://apna-domain`. `.env` kabhi Git mein mat daalo.
-3. HTTPS (SSL) chalu. Node 20 ya usse naya.
+2. `.env`: `ADMIN_EMAIL`, `DB_*`, `APP_URL=https://apna-domain`, `CLERK_AUTHORIZED_PARTIES=https://apna-domain`, `NODE_ENV=production` (isme Clerk key, authorized parties ya DB_PASS na ho to app shuru hi nahi hoti). `.env` kabhi Git mein mat daalo.
+3. HTTPS (SSL) chalu. Node 20 ya usse naya. Uptime check ke liye `/health` (database chal raha ho to `{"ok":true}`).
 4. Pehla login owner email se → Settings: dukaan, bank, UPI, GST, bill ka agla number (purane bill ke aage), udhaar/girvi niyam → Rate board → Users mein staff/CA.
 5. Ek test bill banao, print karke dekho, phir usi din cancel kar do (cancel report mein dikhega).
 6. Backup page par "Abhi backup banao" → Download karke dekh lo ki file aati hai.
@@ -75,7 +75,7 @@ Purana database (username/password wala) apne aap email column ke saath upgrade 
 
 1. hPanel → Databases → MySQL: database aur user banao.
 2. hPanel → Node.js app (Business ya Cloud plan): ye folder upload karo (ya Git se), entry file `services/gateway/index.js` (`MODE=all`).
-3. Environment variables: `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, `CLERK_PUBLISHABLE_KEY`, `ADMIN_EMAIL`, (optional `CLERK_SECRET_KEY`, `APP_URL`), aur AI ke liye `ANTHROPIC_API_KEY` (khaali chhodo to AI band rahega).
+3. Environment variables: `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, `CLERK_PUBLISHABLE_KEY`, `ADMIN_EMAIL`, `CLERK_AUTHORIZED_PARTIES`, `NODE_ENV=production`, (optional `CLERK_SECRET_KEY`, `APP_URL`), aur AI ke liye `ANTHROPIC_API_KEY` (khaali chhodo to AI band rahega).
 4. `npm install` chalao, app start karo. SSL (HTTPS) hPanel se on karo.
 5. Backup: app khud roz ek backup file banati hai (`backups/` folder, aakhri 30). Owner → **Backup** page se hafte mein ek baar Download karke Google Drive par rakho. hPanel ka backup bhi chalu rakho.
 

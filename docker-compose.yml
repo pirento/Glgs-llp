@@ -19,18 +19,18 @@ services:
       MYSQL_PASSWORD: ${DB_PASS}
     volumes: [dbdata:/var/lib/mysql]
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
       interval: 5s
       retries: 20
     restart: unless-stopped
-  settings: { <<: *svc, command: ["node", "services/settings/index.js"] }
-  billing: { <<: *svc, command: ["node", "services/billing/index.js"] }
-  khata: { <<: *svc, command: ["node", "services/khata/index.js"] }
-  reports: { <<: *svc, command: ["node", "services/reports/index.js"] }
-  ai: { <<: *svc, command: ["node", "services/ai/index.js"] }
+  settings: { <<: *svc, command: ['node', 'services/settings/index.js'] }
+  billing: { <<: *svc, command: ['node', 'services/billing/index.js'] }
+  khata: { <<: *svc, command: ['node', 'services/khata/index.js'] }
+  reports: { <<: *svc, command: ['node', 'services/reports/index.js'] }
+  ai: { <<: *svc, command: ['node', 'services/ai/index.js'] }
   gateway:
     <<: *svc
-    command: ["node", "services/gateway/index.js"]
+    command: ['node', 'services/gateway/index.js']
     environment:
       <<: *env
       MODE: gateway
@@ -40,7 +40,7 @@ services:
       REPORTS_URL: http://reports:3004
       AI_URL: http://ai:3005
     depends_on: [settings, billing, khata, reports, ai]
-    ports: ["3000:3000"]
+    ports: ['3000:3000']
     volumes: [backups:/app/backups] # roz ka backup (gateway banata hai)
 
 volumes:

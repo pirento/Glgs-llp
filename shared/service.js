@@ -4,7 +4,7 @@ import './env.js';
 import express from 'express';
 import crypto from 'node:crypto';
 import { migrate } from './db.js';
-import { errorHandler, notFound } from './http.js';
+import { errorHandler, notFound, gzipJson } from './http.js';
 
 // The gateway checks the login, then forwards the user to a service in these headers.
 // A service only believes them when the shared INTERNAL_SECRET matches.
@@ -18,8 +18,11 @@ export function trustGateway(req, res, next) {
   const got = String(req.headers[SECRET_HEADER] || '');
   if (!secret || got.length !== secret.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(secret)))
     return res.status(401).json({ error: 'Sirf gateway se request aa sakti hai' });
-  try { req.user = JSON.parse(Buffer.from(String(req.headers[USER_HEADER] || ''), 'base64url').toString('utf8')); }
-  catch { return res.status(401).json({ error: 'User header galat hai' }); }
+  try {
+    req.user = JSON.parse(Buffer.from(String(req.headers[USER_HEADER] || ''), 'base64url').toString('utf8'));
+  } catch {
+    return res.status(401).json({ error: 'User header galat hai' });
+  }
   if (!req.user?.id || !['owner', 'staff', 'ca'].includes(req.user.role)) return res.status(401).json({ error: 'User header galat hai' });
   next();
 }
@@ -33,7 +36,7 @@ export async function startService(name, router, defaultPort) {
   const app = express();
   app.disable('x-powered-by');
   app.get('/health', (req, res) => res.json({ service: name, ok: true }));
-  app.use(trustGateway, express.json({ limit: '5mb' }), router);
+  app.use(trustGateway, gzipJson, express.json({ limit: '5mb' }), router);
   app.use(notFound);
   app.use(errorHandler);
   await migrate();

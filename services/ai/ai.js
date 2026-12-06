@@ -9,15 +9,19 @@ import { fmtMoney } from '../../shared/calc.js';
 const MODEL = 'claude-haiku-5-5';
 const n = t => ({ type: [t, 'null'] });
 const SCHEMA = {
-  type: 'object', additionalProperties: false,
+  type: 'object',
+  additionalProperties: false,
   required: ['intent', 'party_name', 'mobile', 'amount', 'mode', 'metal', 'purity', 'weight_g', 'making_per_g', 'question'],
   properties: {
     intent: { type: 'string', enum: ['payment', 'quotation', 'invoice', 'question', 'unknown'] },
-    party_name: n('string'), mobile: n('string'), amount: n('number'),
+    party_name: n('string'),
+    mobile: n('string'),
+    amount: n('number'),
     mode: { type: ['string', 'null'], enum: ['cash', 'upi', 'card', 'bank', 'cheque', null] },
     metal: { type: ['string', 'null'], enum: ['gold', 'silver', null] },
     purity: { type: ['string', 'null'], enum: ['24K', '22K', '18K', '14K', '999', '925', '800', '700', null] },
-    weight_g: n('number'), making_per_g: n('number'),
+    weight_g: n('number'),
+    making_per_g: n('number'),
     question: { type: ['string', 'null'], enum: ['today_sales', 'party_balance', 'old_gold_month', 'udhaar_total', null] },
   },
 };
@@ -34,7 +38,9 @@ export async function aiDraft(text, { q, one, todayIST, udhaarList }) {
   let msg;
   try {
     msg = await client.messages.create({
-      model: MODEL, max_tokens: 2000, system: SYSTEM,
+      model: MODEL,
+      max_tokens: 2000,
+      system: SYSTEM,
       output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
       messages: [{ role: 'user', content: text }],
     });
@@ -47,11 +53,18 @@ export async function aiDraft(text, { q, one, todayIST, udhaarList }) {
   if (msg.stop_reason === 'refusal') return { intent: 'unknown', reply: 'AI ne is baat ka draft nahi banaya. Form se entry karo.' };
   const block = msg.content.find(b => b.type === 'text');
   let d;
-  try { d = JSON.parse(block?.text || ''); } catch { return { intent: 'unknown', reply: 'Samajh nahi aaya. Thoda saaf likho.' }; }
+  try {
+    d = JSON.parse(block?.text || '');
+  } catch {
+    return { intent: 'unknown', reply: 'Samajh nahi aaya. Thoda saaf likho.' };
+  }
 
   // Match the party in our own DB (party data is never sent to the model).
   const findParty = async () => {
-    if (d.mobile && /^\d{10}$/.test(d.mobile)) { const p = await one('SELECT id, name, mobile FROM parties WHERE mobile=?', [d.mobile]); if (p) return [p]; }
+    if (d.mobile && /^\d{10}$/.test(d.mobile)) {
+      const p = await one('SELECT id, name, mobile FROM parties WHERE mobile=?', [d.mobile]);
+      if (p) return [p];
+    }
     if (!d.party_name) return [];
     return q('SELECT id, name, mobile FROM parties WHERE name LIKE ? ORDER BY name LIMIT 5', [`%${d.party_name}%`]);
   };
@@ -69,7 +82,10 @@ export async function aiDraft(text, { q, one, todayIST, udhaarList }) {
     if (d.question === 'old_gold_month') {
       const first = today.slice(0, 8) + '01';
       const r = await one(`SELECT COALESCE(SUM(total),0) t, COUNT(*) n FROM purchases WHERE status='active' AND date BETWEEN ? AND ?`, [first, today]);
-      return { intent: 'question', reply: `Is mahine ${r.n} purchase voucher, kul ₹${fmtMoney(Number(r.t))} ka purana gold/chandi kharida. (Exchange wala sale report mein dekho.)` };
+      return {
+        intent: 'question',
+        reply: `Is mahine ${r.n} purchase voucher, kul ₹${fmtMoney(Number(r.t))} ka purana gold/chandi kharida. (Exchange wala sale report mein dekho.)`,
+      };
     }
     if (d.question === 'party_balance') {
       const ps = await findParty();
@@ -84,9 +100,15 @@ export async function aiDraft(text, { q, one, todayIST, udhaarList }) {
     }
     return { intent: 'unknown', reply: 'Ye sawaal abhi samajh nahi aata. Reports dekho.' };
   }
-  if (d.intent === 'payment') return { intent: 'payment', draft: { amount: d.amount, mode: d.mode || 'cash' }, parties: await findParty(), party_name: d.party_name };
+  if (d.intent === 'payment')
+    return { intent: 'payment', draft: { amount: d.amount, mode: d.mode || 'cash' }, parties: await findParty(), party_name: d.party_name };
   if (d.intent === 'quotation' || d.intent === 'invoice')
-    return { intent: d.intent, draft: { customer: { name: d.party_name || '', mobile: d.mobile || '' },
-      line: { metal: d.metal || 'gold', purity: d.purity || (d.metal === 'silver' ? '925' : '22K'), gross: d.weight_g ?? '', making: d.making_per_g ?? '' } } };
+    return {
+      intent: d.intent,
+      draft: {
+        customer: { name: d.party_name || '', mobile: d.mobile || '' },
+        line: { metal: d.metal || 'gold', purity: d.purity || (d.metal === 'silver' ? '925' : '22K'), gross: d.weight_g ?? '', making: d.making_per_g ?? '' },
+      },
+    };
   return { intent: 'unknown', reply: 'Samajh nahi aaya. Jaise likho: "Ramesh ne 20 hazaar UPI se diye".' };
 }

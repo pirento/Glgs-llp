@@ -6,15 +6,22 @@ import { bad, MOBILE, todayIST } from './http.js';
 export async function upsertParty(c, conn, strict = false) {
   const name = String(c.name || '').trim(), mobile = String(c.mobile || '').trim();
   if (!name || !MOBILE.test(mobile)) throw bad('Party ka naam aur sahi 10 ank ka mobile chahiye');
+  const fill = `address=IF(?<>'',?,address), gstin=IF(?<>'',?,gstin), state_code=IF(?<>'',?,state_code), pan=IF(?<>'',?,pan)`;
+  const fillArgs = [c.address || '', c.address || '', c.gstin || '', c.gstin || '', c.state_code || '', c.state_code || '', c.pan || '', c.pan || ''];
   const ex = await one('SELECT id FROM parties WHERE mobile=?', [mobile], conn);
   if (ex) {
     if (strict) throw bad('Is mobile se party pehle se hai');
-    await q(`UPDATE parties SET address=IF(?<>'',?,address), gstin=IF(?<>'',?,gstin), state_code=IF(?<>'',?,state_code), pan=IF(?<>'',?,pan) WHERE id=?`,
-      [c.address || '', c.address || '', c.gstin || '', c.gstin || '', c.state_code || '', c.state_code || '', c.pan || '', c.pan || '', ex.id], conn);
+    await q(`UPDATE parties SET ${fill} WHERE id=?`, [...fillArgs, ex.id], conn);
     return ex.id;
   }
-  const r = await q('INSERT INTO parties (name, mobile, address, gstin, state_code, pan) VALUES (?,?,?,?,?,?)',
-    [name, mobile, c.address || '', (c.gstin || '').toUpperCase(), c.state_code || '', (c.pan || '').toUpperCase()], conn);
+  const row = [name, mobile, c.address || '', (c.gstin || '').toUpperCase(), c.state_code || '', (c.pan || '').toUpperCase()];
+  if (strict) {
+    try { return (await q('INSERT INTO parties (name, mobile, address, gstin, state_code, pan) VALUES (?,?,?,?,?,?)', row, conn)).insertId; }
+    catch (e) { if (e.code === 'ER_DUP_ENTRY') throw bad('Is mobile se party pehle se hai'); throw e; }
+  }
+  // Another counter may save a bill for this same new customer at this very moment: then use the party it made.
+  const r = await q(`INSERT INTO parties (name, mobile, address, gstin, state_code, pan) VALUES (?,?,?,?,?,?)
+    ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id), ${fill}`, [...row, ...fillArgs], conn);
   return r.insertId;
 }
 
@@ -44,17 +51,22 @@ export async function advanceState(id, conn, { exceptInvoice = 0, lock = false }
 }
 
 // Everyone who owes the shop (or whom the shop owes), with how old the money is and what to do next.
-// One pass over the whole ledger: fine for a single shop (a few thousand rows).
-export async function udhaarList() {
+// The database first picks the parties whose khata does not add up to 0 (index ledger.party_bal); only their rows are read.
+// partyId: only that one party (its profile), so the page does not fetch everyone.
+export async function udhaarList(partyId = 0) {
   const today = todayIST(), settings = await getSettings();
-  const rows = await q('SELECT l.party_id, l.date, l.ref_type, l.debit, l.credit, l.due_date, l.created_at FROM ledger l ORDER BY l.date, l.id');
+  const ids = (await q('SELECT party_id FROM ledger WHERE ? = 0 OR party_id = ? GROUP BY party_id HAVING SUM(debit - credit) <> 0', [partyId, partyId])).map(r => r.party_id);
+  // Rows of those parties, 5000 ids per query (IN on an index beats a JOIN on the grouped list here).
+  const of = async sql => { const out = []; for (let i = 0; i < ids.length; i += 5000) out.push(...await q(sql, [ids.slice(i, i + 5000)])); return out; };
+  const byDateId = (a, b) => String(a.date).localeCompare(String(b.date)) || a.id - b.id;
+  const rows = (await of('SELECT id, party_id, date, ref_type, debit, credit, due_date, created_at FROM ledger WHERE party_id IN (?)')).sort(byDateId);
   const by = new Map();
   for (const r of rows) { if (!by.has(r.party_id)) by.set(r.party_id, []); by.get(r.party_id).push({ ...r, debit: Number(r.debit), credit: Number(r.credit) }); }
-  const parties = new Map((await q('SELECT id, name, mobile, address FROM parties')).map(p => [p.id, p]));
+  const parties = new Map((await of('SELECT id, name, mobile, address FROM parties WHERE id IN (?)')).map(p => [p.id, p]));
 
   // Follow-up diary: last reminder, how many reminders, latest promise (vaada) per party.
   const fu = new Map();
-  for (const f of await q('SELECT party_id, date, kind, promise_date, promise_amount, created_at FROM udhaar_followups ORDER BY id')) {
+  for (const f of (await of('SELECT id, party_id, date, kind, promise_date, promise_amount, created_at FROM udhaar_followups WHERE party_id IN (?)')).sort((a, b) => a.id - b.id)) {
     const x = fu.get(f.party_id) || { lastReminder: null, reminders: 0, promise: null };
     if (f.kind === 'reminder') { x.lastReminder = f.date; x.reminders++; }
     if (f.kind === 'promise') x.promise = { date: f.date, at: f.created_at, promise_date: f.promise_date, promise_amount: Number(f.promise_amount) };

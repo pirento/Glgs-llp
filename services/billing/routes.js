@@ -227,8 +227,11 @@ r.post('/api/bills', h(async (req, res) => res.json(await createBill(req.body, r
 // Bill list with search (number, name, mobile) and date range. Newest first.
 r.get('/api/bills', h(async (req, res) => {
   const { kind = 'invoice', from = '2000-01-01', to = '2999-12-31' } = req.query, s = `%${req.query.q || ''}%`;
-  res.json(await q(`SELECT i.id, i.kind, i.number, i.date, i.customer_name, i.mobile, i.total, i.payable, i.udhaar, i.status, u.name staff
-    FROM invoices i JOIN users u ON u.id=i.user_id WHERE i.kind=? AND i.date BETWEEN ? AND ? AND (i.number LIKE ? OR i.customer_name LIKE ? OR i.mobile LIKE ?)
+  // With search text: look through the narrow "find" index. Without: newest first straight from the primary key.
+  const use = req.query.q ? 'FORCE INDEX (find)' : '';
+  // staff name by subquery: a JOIN on the tiny users table makes MariaDB sort every bill instead of reading the newest 300
+  res.json(await q(`SELECT i.id, i.kind, i.number, i.date, i.customer_name, i.mobile, i.total, i.payable, i.udhaar, i.status, (SELECT name FROM users WHERE id=i.user_id) staff
+    FROM invoices i ${use} WHERE i.kind=? AND i.date BETWEEN ? AND ? AND (i.number LIKE ? OR i.customer_name LIKE ? OR i.mobile LIKE ?)
     ORDER BY i.id DESC LIMIT 300`, [kind, from, to, s, s, s]));
 }));
 

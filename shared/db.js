@@ -21,11 +21,18 @@ pool.pool.on('connection', c => c.query("SET time_zone='+05:30'"));
 export const q = async (sql, params = [], conn = pool) => (await conn.query(sql, params))[0];
 export const one = async (sql, params, conn) => (await q(sql, params, conn))[0];
 
+// Run fn(conn) in one transaction. When two counters save at the same moment MariaDB may stop one with a deadlock;
+// everything of that try was rolled back, so it simply runs again (up to 3 tries).
 export async function tx(fn) {
-  const c = await pool.getConnection();
-  try { await c.beginTransaction(); const r = await fn(c); await c.commit(); return r; }
-  catch (e) { await c.rollback(); throw e; }
-  finally { c.release(); }
+  for (let attempt = 1; ; attempt++) {
+    const c = await pool.getConnection();
+    try { await c.beginTransaction(); const r = await fn(c); await c.commit(); return r; }
+    catch (e) {
+      await c.rollback();
+      if (attempt >= 3 || !['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(e.code)) throw e;
+    } finally { c.release(); }
+    await new Promise(r => setTimeout(r, 20 + Math.random() * 80 * attempt));
+  }
 }
 
 // Creates missing tables. Retries while the database is still starting (docker / server reboot).
@@ -56,6 +63,16 @@ async function upgrade() {
       ADD COLUMN approval_name VARCHAR(120) DEFAULT '', ADD COLUMN approval_mobile VARCHAR(10) DEFAULT '', ADD COLUMN approval_date DATE NULL`);
   for (const t of ['invoices', 'purchases']) if (!await col(t, 'edited_at'))
     await q(`ALTER TABLE ${t} ADD COLUMN edited_at DATETIME NULL, ADD COLUMN edited_by INT NULL`);
+  // Indexes for lookups that otherwise read the whole table (slow once there are lakhs of bills).
+  const INDEXES = [['ledger', 'invoice_id'], ['payments', 'invoice_id'], ['payments', 'party_id'], ['stock', 'invoice_id'], ['parties', 'name'], ['advance_uses', 'advance_id']];
+  for (const [t, c] of INDEXES)
+    if (!await one('SELECT 1 x FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND column_name=? AND seq_in_index=1', [t, c]))
+      await q(`ALTER TABLE ${t} ADD INDEX (${c})`);
+  // Udhaar list: who still owes, added up from the index alone (no table reads).
+  const named = async (t, name) => one(`SELECT 1 x FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name=?`, [t, name]);
+  if (!await named('ledger', 'party_bal')) await q('ALTER TABLE ledger ADD INDEX party_bal (party_id, debit, credit)');
+  // Bill search (number, name, mobile, GSTIN, PAN, ₹ total) reads this narrow index instead of every bill with its JSON.
+  if (!await named('invoices', 'find')) await q('ALTER TABLE invoices ADD INDEX find (kind, customer_name, mobile, number, gstin, pan, total, date)');
 }
 
 export const audit = (userId, action, entity, entityId, detail, conn) =>
@@ -65,10 +82,10 @@ export const audit = (userId, action, entity, entityId, detail, conn) =>
 // Next number in a series, e.g. SS/26-27/0001 or 2026/061. Row lock prevents duplicates.
 // start: the owner can move the series forward (to continue old bill numbers), never back.
 export async function nextNumber(conn, series, { pad = 4, start = 1 } = {}) {
-  await q('INSERT IGNORE INTO counters (series, n) VALUES (?, 0)', [series], conn);
-  const row = await one('SELECT n FROM counters WHERE series=? FOR UPDATE', [series], conn);
-  const n = Math.max(row.n, Number(start) - 1 || 0) + 1;
-  await q('UPDATE counters SET n=? WHERE series=?', [n, series], conn);
+  // One statement takes the row's write lock and moves the counter, so bills saved at the same moment never deadlock here.
+  const first = Math.max(Number(start) || 1, 1);
+  await q('INSERT INTO counters (series, n) VALUES (?, LAST_INSERT_ID(?)) ON DUPLICATE KEY UPDATE n = LAST_INSERT_ID(GREATEST(n, ?) + 1)', [series, first, first - 1], conn);
+  const n = Number((await one('SELECT LAST_INSERT_ID() n', [], conn)).n);
   return `${series}/${String(n).padStart(pad, '0')}`;
 }
 

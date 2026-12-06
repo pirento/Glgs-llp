@@ -29,10 +29,15 @@ const waBtn = (mobile, text, label = 'WhatsApp') => mobile ? `<a class="btn wa s
 
 // Call our server with the login token. Turns every failure into an Error with a Hinglish message.
 // 401 / missing 2FA -> back to the login page.
+// NAV goes up on every page change. A page's read (GET) that comes back after the user has moved on stops there quietly,
+// so a slow old page can never draw itself over the new one. Saves (POST/PUT/DELETE) always finish.
+let NAV = 0;
 async function api(url, opts = {}) {
+  const nav = NAV;
   const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await token() }, body: opts.body && JSON.stringify(opts.body) })
     .catch(() => { throw new Error('Internet nahi chal raha. Net aane par dobara try karo (kuch save nahi hua).'); });
   if (r.status === 401) { location.href = '/'; throw new Error('Login karo'); }
+  if (nav !== NAV && !opts.method && !opts.keep) return new Promise(() => {});
   if (opts.raw && r.ok) return r;
   const d = await r.json().catch(() => ({}));
   if (r.status === 403 && ['mfa_required', 'not_invited', 'inactive'].includes(d.code)) { location.href = '/'; throw new Error(d.error); }
@@ -89,6 +94,7 @@ let PARAMS = new URLSearchParams(); // filters after ? in the address, for the c
 const NAV_PARENT = { '/reports/': '/reports', '/bill/': '/bills/invoice', '/edit/bill/': '/bills/invoice', '/purchase/': '/purchases', '/edit/purchase/': '/purchases', '/party/': '/parties', '/udhaar/': '/udhaar', '/advance/': '/advance', '/girvi/': '/girvi', '/karigar/': '/karigar', '/labels/': '/stock' };
 // Draw the page for the current address. Runs on every address change.
 async function route() {
+  NAV++;
   // "#/reports/bills?from=...&q=..." -> path "/reports/bills", filters in PARAMS
   const [path, query = ''] = (location.hash.slice(1) || '/').split('?');
   PARAMS = new URLSearchParams(query);
@@ -720,7 +726,7 @@ const JAMA_KIND = { payment: 'Khata jama', bill_paid: 'Bill ke saath', advance: 
 
 // Draw the profile of party `id` into `el`. Returns the party (or null).
 async function renderProfile(el, id) {
-  const [d, ud] = await Promise.all([api('/api/parties/' + id), api('/api/udhaar')]);
+  const [d, ud] = await Promise.all([api('/api/parties/' + id), api('/api/udhaar?party=' + Number(id))]);
   const p = d.party, u = ud.find(x => x.id === p.id);
   const diary = await udhaarDiary(p, u);
   const net = d.balance, openTotal = d.openBills.reduce((s, b) => s + Number(b.open_amount), 0);
@@ -904,7 +910,7 @@ const vaadaText = u => u.promise ? `${dmy(u.promise.promise_date)}${u.promise.pr
 // Menu badge: how many udhaar parties need something today.
 async function refreshBadge() {
   const b = document.getElementById('udhaar-badge');
-  try { const s = await api('/api/udhaar/summary'); b.textContent = s.todo; b.hidden = !s.todo; b.title = `${s.todo} party ko aaj yaad dilana / vaada dekhna hai`; } catch { b.hidden = true; }
+  try { const s = await api('/api/udhaar/summary', { keep: true }); b.textContent = s.todo; b.hidden = !s.todo; b.title = `${s.todo} party ko aaj yaad dilana / vaada dekhna hai`; } catch { b.hidden = true; }
 }
 
 // Udhaar page (#/udhaar): totals on top, then one register (bahi) of every grahak with baaki.
@@ -945,14 +951,17 @@ async function udhaar(sel) {
     vaada: [u => u.promise && u.next !== 'ok' ? String(u.promise.promise_date).slice(0, 10) : null, 1], paid: [u => u.lastPaid ? String(u.lastPaid.date).slice(0, 10) : null, -1] };
   let [sk, sd] = (sessionStorage.getItem('us') || '').split(':'); sd = Number(sd); if (!SORTS[sk]) sk = '';
   const th = (k, label, cls = '') => `<th class="${cls}" aria-sort="${sk === k ? (sd > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="sortb" data-sort="${k}">${label}</button></th>`;
-  const draw = () => {
+  // Only the first lines are drawn (a shop can have thousands with udhaar); totals, filters, search and sort use all of them.
+  const PAGE = 200; let shown = PAGE;
+  const draw = (more = false) => {
+    shown = more ? shown + PAGE : PAGE;
     const s = document.getElementById('uq').value.trim().toLowerCase();
     const rows = all.filter(FILTERS[f][1]).filter(u => !s || u.name.toLowerCase().includes(s) || String(u.mobile).includes(s));
     const us = document.getElementById('usort'); us.value = sk + ':' + sd; if (us.selectedIndex < 0) us.value = '';
     if (sk) { const v = SORTS[sk][0]; rows.sort((a, b) => { const x = v(a), y = v(b); return x === y ? 0 : x === null ? 1 : y === null ? -1 : (x < y ? -sd : sd); }); }
     document.getElementById('ureg').innerHTML = `<div class="scroll"><table class="ureg"><thead><tr>
       ${th('name', 'Grahak')}${th('balance', 'Baaki ₹', 'n')}${th('days', 'Din', 'n')}<th>Haalat</th>${th('vaada', 'Vaada', 'opt')}${th('paid', 'Aakhri jama', 'opt')}<th class="noprint"><span class="sr">Kaam</span></th></tr></thead>
-      <tbody>${rows.map(u => {
+      <tbody>${rows.slice(0, shown).map(u => {
         const [label, cls] = NEXT[u.next];
         return `<tr data-go="${u.id}"><td><a href="#/udhaar/${u.id}"><b>${esc(u.name)}</b></a><br><small class="muted">${esc(u.mobile)}</small></td>
           <td class="n"><b>${M(u.balance)}</b></td><td class="n">${u.oldestDays ?? 0}</td>
@@ -961,7 +970,9 @@ async function udhaar(sel) {
           <td class="opt">${u.lastPaid ? `₹${M(u.lastPaid.amount)}<br><small class="muted">${dmy(u.lastPaid.date)}</small>` : '<span class="muted">kuch nahi</span>'}</td>
           <td class="noprint"><div class="uacts">${remindBtn(u)}${canWrite() ? `<a class="btn small" href="#/udhaar/${u.id}" data-jama="${u.id}">Jama</a>` : ''}</div></td></tr>`;
       }).join('') || `<tr><td colspan="7" class="muted">${f === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Koi grahak nahi mila'}</td></tr>`}</tbody>
-      ${rows.length ? `<tfoot><tr><th>Kul (${rows.length} grahak)</th><th class="n">${M(sum(rows))}</th><th colspan="5"></th></tr></tfoot>` : ''}</table></div>`;
+      ${rows.length ? `<tfoot><tr><th>Kul (${rows.length} grahak)</th><th class="n">${M(sum(rows))}</th><th colspan="5"></th></tr></tfoot>` : ''}</table></div>
+      ${rows.length > shown ? `<p class="umore">${shown} / ${rows.length} grahak dikh rahe hain. <button type="button" class="btn noprint" data-more>Aur ${Math.min(PAGE, rows.length - shown)} dikhao</button>
+        <span class="muted">Poori list: Excel. Kisi ko dhoondna ho to upar naam ya mobile likho.</span></p>` : ''}`;
   };
   main.onchange = e => {
     if (e.target.name === 'uf') { f = e.target.value; sessionStorage.setItem('uf', f); draw(); }
@@ -971,6 +982,7 @@ async function udhaar(sel) {
   // A click anywhere on a line opens that grahak (links and buttons keep their own job).
   document.getElementById('ureg').onclick = e => {
     const j = e.target.closest('[data-jama]'); if (j) { sessionStorage.setItem('uopen', j.dataset.jama); return; }
+    if (e.target.closest('[data-more]')) { draw(true); document.querySelector('[data-more]')?.focus(); return; }
     const so = e.target.closest('[data-sort]');
     if (so) { const k = so.dataset.sort; sd = sk === k ? -sd : SORTS[k][1]; sk = k; sessionStorage.setItem('us', sk + ':' + sd); draw(); document.querySelector(`[data-sort="${k}"]`).focus(); return; }
     const r = e.target.closest('[data-go]'); if (!r || e.target.closest('a, button')) return;
@@ -1288,20 +1300,31 @@ async function reports(name = 'daybook') {
     has('status') && meta.statuses.find(([v]) => v === (PARAMS.has('status') ? p('status') : meta.statuses[0][0]))?.[1]].filter(Boolean);
   const cellHtml = (c, i, href) => `<td class="${isMoney(c) ? 'n' : ''}">${i === 0 && href ? `<a href="${href}">${esc(c)}</a>` : esc(c)}</td>`;
   const rows = r.sections.reduce((n, s) => n + s.rows.length, 0);
+  // A year of bills is tens of thousands of lines: the screen shows the first CAP of each section (totals are of all of them).
+  // "Is report mein dhoondo" searches every line, not only the ones shown. The full report is the Excel download.
+  const CAP = 500; let cap = CAP, find = '';
+  const draw = () => {
+    const secs = r.sections.map(s => {
+      const idx = s.rows.map((row, i) => i).filter(i => !find || s.rows[i].join(' ').toLowerCase().includes(find));
+      const more = idx.length > cap ? `<p class="rep-more">${cap} / ${idx.length} line dikh rahi hain. <button type="button" class="btn small noprint" data-more>Aur ${Math.min(CAP, idx.length - cap)} dikhao</button>
+        <span class="muted">Poori report: Excel download.</span></p>` : '';
+      return `${s.title ? `<div class="sec">${esc(s.title)} <small class="muted">(${idx.length})</small></div>` : ''}${table(s.columns,
+        idx.slice(0, cap).map(ri => `<tr>${s.rows[ri].map((c, i) => cellHtml(c, i, s.links?.[ri])).join('')}</tr>`)
+          .concat(s.total ? [`<tr class="total">${s.total.map(c => `<td class="${isMoney(c) ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`] : []), { empty: 'Kuch nahi' })}${more}`;
+    });
+    document.getElementById('rsecs').innerHTML = secs.join('');
+  };
   document.getElementById('rout').innerHTML = `<div class="doc rep" style="max-width:none">
       <div class="rep-head"><div><h1>${esc(r.title)}</h1><p>${esc(S.shop.name)}${r.dated ? ` · ${dmy(r.from)} se ${dmy(r.to)}` : ` · ${dmy(t)} tak`}${on.length ? ' · ' + on.map(esc).join(' · ') : ''}</p></div>
         <div class="noprint"><label for="rfind" class="muted" style="font-size:12px">Is report mein dhoondo</label><input id="rfind" type="search" placeholder="koi bhi shabd / number"></div></div>
       ${r.summary.length ? `<div class="rep-sum">${r.summary.map(([l, v]) => `<div><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${rows ? '' : '<p class="muted">Is filter mein kuch nahi mila. Tareekh ya filter badal kar dekho.</p>'}
-      ${r.sections.map(s => `${s.title ? `<div class="sec">${esc(s.title)} <small class="muted">(${s.rows.length})</small></div>` : ''}${table(s.columns,
-        s.rows.map((row, ri) => `<tr>${row.map((c, i) => cellHtml(c, i, s.links?.[ri])).join('')}</tr>`)
-          .concat(s.total ? [`<tr class="total">${s.total.map(c => `<td class="${isMoney(c) ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`] : []), { empty: 'Kuch nahi' })}`).join('')}
+      <div id="rsecs"></div>
     </div>`;
-  // Quick find inside the shown report: hides rows that do not have the typed text (totals stay).
-  document.getElementById('rfind').oninput = e => {
-    const v = e.target.value.trim().toLowerCase();
-    document.querySelectorAll('#rout tbody tr:not(.total)').forEach(tr => { tr.hidden = !!v && !tr.textContent.toLowerCase().includes(v); });
-  };
+  draw();
+  // Quick find inside the report (all lines; totals stay as they are).
+  document.getElementById('rfind').oninput = e => { find = e.target.value.trim().toLowerCase(); cap = CAP; draw(); };
+  document.getElementById('rsecs').onclick = e => { if (e.target.closest('[data-more]')) { cap += CAP; draw(); } };
 }
 
 // ---------------- stock register ----------------

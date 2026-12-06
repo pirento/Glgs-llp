@@ -11,8 +11,9 @@ const r = express.Router();
 
 r.get('/api/parties', h(async (req, res) => {
   const s = `%${req.query.q || ''}%`;
-  res.json(await q(`SELECT p.*, COALESCE(SUM(l.debit - l.credit),0) balance FROM parties p LEFT JOIN ledger l ON l.party_id=p.id
-    WHERE p.name LIKE ? OR p.mobile LIKE ? GROUP BY p.id ORDER BY p.name LIMIT 200`, [s, s]));
+  // Pick the 200 parties first, then add up only their khata (not the balance of every party).
+  res.json(await q(`SELECT p.*, (SELECT COALESCE(SUM(l.debit - l.credit),0) FROM ledger l WHERE l.party_id=p.id) balance FROM parties p
+    WHERE p.name LIKE ? OR p.mobile LIKE ? ORDER BY p.name LIMIT 200`, [s, s]));
 }));
 r.post('/api/parties', h(async (req, res) => {
   const id = await upsertParty(req.body, pool, true);
@@ -134,7 +135,8 @@ r.delete('/api/payments/:id', owner, h(async (req, res) => {
 
 // ---------- udhaar ----------
 // Full list: balance, how old, last reminder, latest vaada and `next` (what to do today).
-r.get('/api/udhaar', h(async (req, res) => res.json(await udhaarList())));
+// ?party=ID gives only that party (empty list when its khata is settled).
+r.get('/api/udhaar', h(async (req, res) => res.json(await udhaarList(Number(req.query.party) || 0))));
 
 // Small counts for the menu badge and the udhaar page header.
 r.get('/api/udhaar/summary', h(async (req, res) => {

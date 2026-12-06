@@ -101,8 +101,8 @@ const REPORTS = {
   async payments({ from, to, f }) {
     const [yq, yv] = like(f.q, ['pt.name', 'pt.mobile', 'p.note', 'i.number', 'i.customer_name', 'i.mobile']);
     const rows = await q(`SELECT p.id, p.date, p.direction, p.mode, p.amount, p.note, p.invoice_id, COALESCE(pt.name, i.customer_name, '') party,
-        COALESCE(pt.mobile, i.mobile, '') mobile, i.number bill, u.name staff
-      FROM payments p LEFT JOIN parties pt ON pt.id=p.party_id LEFT JOIN invoices i ON i.id=p.invoice_id JOIN users u ON u.id=p.user_id
+        COALESCE(pt.mobile, i.mobile, '') mobile, i.number bill, (SELECT name FROM users WHERE id=p.user_id) staff
+      FROM payments p LEFT JOIN parties pt ON pt.id=p.party_id LEFT JOIN invoices i ON i.id=p.invoice_id
       WHERE p.date BETWEEN ? AND ? AND p.cancelled=0 AND (? = '' OR p.mode = ?) AND (? = '' OR p.direction = ?) AND ${yq} ORDER BY p.id`,
     [from, to, f.mode, f.mode, f.status, f.status, ...yv]);
     const inn = rows.filter(r => r.direction === 'in'), out = rows.filter(r => r.direction === 'out');
@@ -116,8 +116,8 @@ const REPORTS = {
     const [bq, bv] = like(f.q, ['i.number', 'i.customer_name', 'i.mobile', 'i.gstin']);
     const status = { active: "i.status='active'", udhaar: "i.status='active' AND i.udhaar>0", returned: "i.status='returned'", cancelled: "i.status='cancelled'" }[f.status] || '1=1';
     const rows = await q(`SELECT i.id, i.number, i.date, i.customer_name, i.mobile, i.gstin, i.taxable, i.cgst+i.sgst+i.igst gst, i.total, i.old_value, i.payable,
-        i.payable - i.udhaar paid, i.udhaar, i.status, u.name staff
-      FROM invoices i JOIN users u ON u.id=i.user_id
+        i.payable - i.udhaar paid, i.udhaar, i.status, (SELECT name FROM users WHERE id=i.user_id) staff
+      FROM invoices i
       WHERE i.kind='invoice' AND i.date BETWEEN ? AND ? AND (? = 0 OR i.user_id = ?) AND ${status} AND ${bq} ORDER BY i.id`,
     [from, to, f.staff, f.staff, ...bv]);
     const live = rows.filter(r => r.status === 'active');

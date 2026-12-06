@@ -93,9 +93,16 @@ r.get('/api/search', h(async (req, res) => {
   if (text.length < 2) return res.json({ q: text, groups: [] });
   const s = `%${text}%`, n = req.query.all ? 50 : 6;
   const amount = /^\d+(\.\d{1,2})?$/.test(text) ? toPaise(text) : -1; // "71173" -> bills with total ₹71,173
-  const bills = kind => q(`SELECT id, number, date, customer_name, mobile, total, udhaar, status FROM invoices
-    WHERE kind=? AND (number LIKE ? OR customer_name LIKE ? OR mobile LIKE ? OR gstin LIKE ? OR pan LIKE ? OR total=? OR (LENGTH(?)=6 AND data LIKE ?))
-    ORDER BY id DESC LIMIT ${n}`, [kind, s, s, s, s, s, amount, text, s]);
+  const cols = 'id, number, date, customer_name, mobile, total, udhaar, status';
+  const bills = async kind => {
+    const rows = await q(`SELECT ${cols} FROM invoices FORCE INDEX (find)
+      WHERE kind=? AND (number LIKE ? OR customer_name LIKE ? OR mobile LIKE ? OR gstin LIKE ? OR pan LIKE ? OR total=?) ORDER BY id DESC LIMIT ${n}`, [kind, s, s, s, s, s, amount]);
+    // A 6-character code may be a HUID written inside the bill's lines: only then look into the bill data (slower).
+    if (!/^[a-z0-9]{6}$/i.test(text)) return rows;
+    const have = new Set(rows.map(r => r.id));
+    for (const r of await q(`SELECT ${cols} FROM invoices WHERE kind=? AND data LIKE ? ORDER BY id DESC LIMIT ${n}`, [kind, s])) if (!have.has(r.id)) rows.push(r);
+    return rows.sort((a, b) => b.id - a.id).slice(0, n);
+  };
   const [inv, quo, parties, pur, girvi, stock, karigars] = await Promise.all([
     bills('invoice'), bills('quotation'),
     q(`SELECT p.id, p.name, p.mobile, p.address, COALESCE((SELECT SUM(debit-credit) FROM ledger l WHERE l.party_id=p.id),0) balance

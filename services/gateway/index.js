@@ -7,7 +7,7 @@ import '../../shared/env.js';
 import express from 'express';
 import http from 'node:http';
 import { migrate } from '../../shared/db.js';
-import { errorHandler, notFound } from '../../shared/http.js';
+import { errorHandler, notFound, gzipJson } from '../../shared/http.js';
 import { USER_HEADER, SECRET_HEADER, encodeUser } from '../../shared/service.js';
 import { publicRoutes, requireLogin, accountRoutes } from './routes.js';
 import { startBackupSchedule } from '../../shared/backup.js';
@@ -56,6 +56,7 @@ function proxyTo(baseUrl, name) {
 }
 
 if (MODE === 'all') {
+  app.use('/api', gzipJson);
   app.use(express.json({ limit: '5mb' }));
   for (const name of Object.keys(SERVICES)) app.use((await import(`../${name}/routes.js`)).default);
 } else if (MODE === 'gateway') {

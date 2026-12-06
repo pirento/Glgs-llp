@@ -376,6 +376,7 @@ table.ureg tbody tr { cursor: pointer; }
 table.ureg tbody tr:hover td { background: color-mix(in srgb, var(--highlight) 12%, var(--card)); }
 table.ureg td { vertical-align: middle; } table.ureg td.n b { color: var(--accent); }
 table.ureg tfoot th { border-top: 2px solid var(--ink); font-size: 15px; }
+.rep-more, .umore { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .uacts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
 @media (max-width: 760px) { table.ureg .opt { display: none; } .ubar > div:last-child, .ubar input[type=search] { width: 100%; } }
 .print-only { display: none; } @media print { .print-only { display: block; margin: 0 0 10px; } }

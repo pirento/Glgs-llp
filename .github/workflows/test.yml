@@ -1,4 +1,4 @@
-# Every push and pull request: install, unit tests, formatting, audit — old app (root) and new MERN server.
+# Every push and pull request: install, unit tests, formatting, audit — old app (root), MERN server and React client.
 name: test
 on: [push, pull_request]
 jobs:
@@ -13,6 +13,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             server/package-lock.json
+            client/package-lock.json
       - run: npm ci
       - run: npm test
       - run: npm run format:check
@@ -23,4 +24,10 @@ jobs:
           npm ci
           npm test
           npx prettier --check .
+          npm audit --omit=dev --audit-level=high
+      - name: client (React)
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
           npm audit --omit=dev --audit-level=high

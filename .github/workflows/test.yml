@@ -31,3 +31,9 @@ jobs:
           npm ci
           npm run build
           npm audit --omit=dev --audit-level=high
+      - name: e2e (browser smoke test)
+        working-directory: client
+        run: |
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+          npm run e2e

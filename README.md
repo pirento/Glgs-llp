@@ -1,5 +1,9 @@
 # GLGS JEWELLERS LLP — Jewellery billing aur hisaab
 
+> **Naya MERN app (2026-12):** `server/` (Express + MongoDB) aur `client/` (React + Vite). Purana app (neeche) cutover tak chalta rahega.
+> Chalana: `cd server && npm i && npm run dev` (MongoDB replica set chahiye) aur `cd client && npm i && npm run dev` → http://localhost:5173.
+> Docs: [Deployment](docs/DEPLOYMENT_GUIDE.md) · [API](docs/API_DOCUMENTATION.md) · [Database](docs/DATABASE_SCHEMA.md) · [Hisaab](docs/FINANCIAL_CALCULATIONS.md) · [Progress + faisle](docs/DEVELOPMENT_PROGRESS.md)
+
 Dukaan ka apna software: gold aur chandi ka GST bill, quotation, purana gold (exchange aur kharid), ek bill mein cash + UPI + udhaar, advance aur rate fix, bill par UPI QR aur bank details, udhaar khata, girvi (byaaj, jama, chhudana), purane udhaar/girvi ka import, reports aur AI munim. Login Clerk se, 2FA zaroori.
 
 **Stack:** Node.js 18+ · Express · MySQL / MariaDB · bina build ka plain HTML/JS frontend · microservices.

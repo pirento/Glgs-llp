@@ -114,7 +114,7 @@ const FIELDS = {
   system: [
     'System',
     {
-      maintenance: ['Maintenance mode (owner ke alawa sab read-only)', YN],
+      maintenance: ['Maintenance mode (owner ke alawa koi app nahi khol sakta)', YN],
       maintenance_message: 'Maintenance ka message',
       backup_alert_hours: 'Itne ghante backup na bane to chetavni',
     },

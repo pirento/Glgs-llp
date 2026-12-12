@@ -7,7 +7,7 @@ import { computeBill, toPaise, fyLabel, upiLink, inWords } from '../utils/calc.j
 import { bad, notFoundErr, MOBILE, GSTIN, PAN, MODES_IN, like, str } from '../utils/http.js';
 import { todayIST, addDays, daysBetween } from '../utils/dates.js';
 import { withTx } from '../utils/tx.js';
-import { getSettings } from './settingsService.js';
+import { getSettings, snapshotOf, withSnapshot } from './settingsService.js';
 import { rateMap } from './rateService.js';
 import { nextNumber } from './counterService.js';
 import { audit } from './auditService.js';
@@ -127,6 +127,7 @@ async function checkBill(body, user, kind, exceptInvoice) {
     calc,
     advance: advance.id ? advance : null,
     interState: input.interState,
+    snapshot: snapshotOf(settings),
   };
   return { settings, cust, calc, data, advance };
 }
@@ -302,6 +303,7 @@ export async function editBill(user, id, body) {
       await lockAdvance(session, body, cust, advance, b._id);
     }
     const dueDate = isInv && calc.udhaar > 0 ? body.due_date || addDays(b.date, Number(settings.udhaar.due_days) || 30) : null;
+    if (b.data?.snapshot) data.snapshot = b.data.snapshot; // an edit keeps the shop details the bill was first printed with
     Object.assign(b, { party_id: partyId, ...money(cust, calc, isInv, dueDate), data, edited_at: new Date(), edited_by: user.id });
     b.markModified('data');
     await b.save({ session });
@@ -345,13 +347,16 @@ export async function deleteBill(user, id) {
 }
 
 // List with search (number, name, mobile), date range, status. Newest first, paged.
-export async function listBills({ kind = 'invoice', from, to, q, status, staff, page = 1, limit = 50 }) {
+export async function listBills({ kind = 'invoice', from, to, q, status, staff, mode, metal, page = 1, limit = 50 }) {
   const f = { kind: kind === 'quotation' ? 'quotation' : 'invoice' };
   if (from || to) f.date = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   if (status) f.status = status;
   if (staff) f.user_id = oid(staff);
   const re = like(q);
   if (re) f.$or = [{ number: re }, { customer_name: re }, { mobile: re }, { gstin: re }, { pan: re }];
+  if (re && /^\d+(\.\d{1,2})?$/.test(String(q).trim())) f.$or.push({ total: toPaise(q) }); // "71173" finds a ₹71,173 bill
+  if (MODES_IN.includes(mode)) f['data.calc.payments.mode'] = mode;
+  if (metal === 'gold' || metal === 'silver') f['data.calc.lines.metal_type'] = metal;
   limit = Math.min(Number(limit) || 50, 300);
   const skip = (Math.max(Number(page) || 1, 1) - 1) * limit;
   const [rows, total] = await Promise.all([
@@ -369,17 +374,19 @@ export async function listBills({ kind = 'invoice', from, to, q, status, staff, 
       ...r,
       id: String(r._id),
       staff: r.user_id?.name || '',
-      // quotation shown as expired once its valid days are over (still open)
       ...(r.kind === 'quotation'
         ? {
-            quote_state:
-              r.status !== 'active' ? 'accepted' : r.quote_status === 'rejected' ? 'rejected' : addDays(r.date, r.valid_days || 0) < today ? 'expired' : 'open',
+            quote_state: quoteState(r, today),
           }
         : {}),
     })),
     total,
   };
 }
+
+// quotation shown as expired once its valid days are over (still open)
+const quoteState = (r, today = todayIST()) =>
+  r.status !== 'active' ? 'accepted' : r.quote_status === 'rejected' ? 'rejected' : addDays(r.date, r.valid_days || 0) < today ? 'expired' : 'open';
 
 // One bill with its payments (at the bill, advance used, later khata payments), what is still open and the UPI QR.
 export async function getBill(id) {
@@ -413,7 +420,15 @@ export async function getBill(id) {
       width: 220,
     });
   const creditNote = b.status === 'returned' ? await CreditNote.findOne({ invoice_id: b._id }).lean() : null;
-  return { bill: { ...b, id: String(b._id), staff: staff?.name || '' }, payments, open, qr, words: inWords(b.total), settings, creditNote };
+  return {
+    bill: { ...b, id: String(b._id), staff: staff?.name || '', ...(b.kind === 'quotation' ? { quote_state: quoteState(b) } : {}) },
+    payments,
+    open,
+    qr,
+    words: inWords(b.total),
+    settings: withSnapshot(settings, b.data?.snapshot),
+    creditNote,
+  };
 }
 
 // Owner: cancel a bill made by mistake, any day. Money and stock are reversed; the bill stays as CANCELLED.
@@ -485,7 +500,7 @@ export async function returnBill(user, id, body) {
           igst: b.igst,
           total: b.total,
           refund,
-          data: { refunds, given },
+          data: { refunds, given, snapshot: snapshotOf(settings) },
           user_id: user.id,
         },
       ],
@@ -537,6 +552,15 @@ export async function returnBill(user, id, body) {
 export async function convertQuotation(user, id, body) {
   const qt = await Invoice.findOne({ _id: id, kind: 'quotation' }).lean();
   if (!qt || qt.status !== 'active') throw bad('Quotation nahi mili ya pehle hi badal chuki hai');
+  const state = quoteState(qt),
+    rejected = state === 'rejected',
+    expired = state === 'expired';
+  if ((rejected || expired) && !(body.override && user.role === 'owner'))
+    throw bad(
+      `Quotation ${rejected ? 'mana ho chuki' : 'ki validity khatam'} hai. Sirf owner "phir bhi bill banao" chun kar bana sakta hai.`,
+      409,
+      'quote_closed',
+    );
   let lines = qt.data.input.lines;
   if (body.keepQuotationRate) {
     if (user.role !== 'owner') throw bad('Quotation wala rate sirf owner rakh sakta hai', 403);
@@ -555,7 +579,10 @@ export async function convertQuotation(user, id, body) {
     user,
     { fromQuotation: qt._id },
   );
-  await audit(user, 'quotation_convert', 'quotation', qt.number, { invoice: r.number });
+  await audit(user, 'quotation_convert', 'quotation', qt.number, {
+    invoice: r.number,
+    ...(rejected || expired ? { override: rejected ? 'rejected' : 'expired' } : {}),
+  });
   return r;
 }
 
@@ -571,5 +598,5 @@ export async function getCreditNote(id) {
   const cn = await CreditNote.findById(id).lean();
   if (!cn) throw notFoundErr('Credit note');
   const bill = await Invoice.findById(cn.invoice_id).lean();
-  return { creditNote: { ...cn, id: String(cn._id) }, bill, settings: await getSettings(), words: inWords(cn.total) };
+  return { creditNote: { ...cn, id: String(cn._id) }, bill, settings: withSnapshot(await getSettings(), cn.data?.snapshot), words: inWords(cn.total) };
 }

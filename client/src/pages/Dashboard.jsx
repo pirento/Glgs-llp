@@ -104,6 +104,24 @@ export default function Dashboard() {
           </Link>
         </div>
       )}
+      {d.approvalOld > 0 && (
+        <div className="banner">
+          {d.approvalOld} saamaan 7 din se zyada approval par hai.{' '}
+          <Link className="btn small primary" to="/stock?status=approval">
+            Dekho
+          </Link>
+        </div>
+      )}
+      {d.karigar?.n > 0 && (
+        <div className="banner">
+          {d.karigar.n} karigar ke paas 30 din se dukaan ka metal pada hai
+          {d.karigar.gold_mg > 0 && ` · gold ${W(d.karigar.gold_mg)} g fine`}
+          {d.karigar.silver_mg > 0 && ` · chandi ${W(d.karigar.silver_mg)} g fine`}.{' '}
+          <Link className="btn small primary" to="/karigars">
+            Karigar khata
+          </Link>
+        </div>
+      )}
       {stale && (
         <div className="banner">
           Aaj ka rate abhi update nahi hua.{' '}

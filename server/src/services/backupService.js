@@ -29,7 +29,7 @@ const collections = async () =>
     .filter(n => !n.startsWith('system.') && !n.startsWith('restore_') && !SKIP.has(n))
     .sort();
 
-export async function makeBackup({ user = null, kind = 'manual' } = {}) {
+export async function makeBackup({ user = null, kind = 'manual', prune = true } = {}) {
   const dir = backupDir();
   fs.mkdirSync(dir, { recursive: true });
   let name, file;
@@ -71,7 +71,7 @@ export async function makeBackup({ user = null, kind = 'manual' } = {}) {
   gz.end();
   await finished(out);
   fs.renameSync(file + '.tmp', file); // a half-written file never looks like a real backup
-  pruneBackups();
+  if (prune) pruneBackups(); // not before a restore: the file being restored may be an old one
   // Copy to the cloud bucket (R2 / B2) when set up. Its failure never loses the backup: the file is on the server.
   const offsite = offsiteOn()
     ? await uploadBackup(file, name).then(

@@ -124,6 +124,28 @@ describe('quotation, purchase, advance, stock', () => {
     list = await owner('get', '/invoices?kind=quotation');
     expect(list.body.data[0].quote_state).toBe('accepted');
   });
+  test('rejected or expired quotation converts only with owner override', async () => {
+    const q = data(await staff('post', '/invoices', { kind: 'quotation', lines: [haar], customer: ram }));
+    data(await staff('post', `/invoices/${q.id}/quote-status`, { status: 'rejected' }));
+    const r = await staff('post', `/invoices/${q.id}/convert`, { override: true });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('quote_closed');
+    const inv = data(await owner('post', `/invoices/${q.id}/convert`, { override: true, payments: [{ mode: 'upi', amount: '109747' }] }));
+    expect(inv.number).toMatch(/^GLGS|\//);
+  });
+  test('bill keeps the shop details it was made with; register filters', async () => {
+    const bill = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));
+    const old = data(await owner('get', '/settings'));
+    data(await owner('put', '/settings', { shop: { ...old.shop, name: 'Naya Naam' } }));
+    expect(data(await owner('get', '/settings')).shop.name).toBe('Naya Naam');
+    expect(data(await owner('get', `/invoices/${bill.id}`)).settings.shop.name).toBe(old.shop.name);
+    data(await owner('put', '/settings', { shop: old.shop }));
+    const byMode = data(await owner('get', '/invoices?mode=card'));
+    expect(byMode.map(b => b.id)).toContain(bill.id);
+    expect(data(await owner('get', '/invoices?metal=silver')).map(b => b.id)).not.toContain(bill.id);
+    const b = data(await owner('get', `/invoices/${bill.id}`)).bill;
+    expect(data(await owner('get', `/invoices?q=${b.total / 100}`)).map(x => x.id)).toContain(bill.id);
+  });
   test('old gold purchase voucher', async () => {
     const pv = data(
       await staff('post', '/purchases', {
@@ -168,6 +190,11 @@ describe('quotation, purchase, advance, stock', () => {
     expect(mv.map(m => m.kind).reverse()).toEqual(['add', 'sold', 'bill_cancel']);
     data(await staff('post', `/stock/${s.id}/approval`, { name: 'Gita', mobile: '9876500002' }));
     data(await staff('post', `/stock/${s.id}/back`));
+    const body = { metal: 'gold', purity: '22K', item: 'Ring', gross: '3.100', huid: 'AB12CD' };
+    expect((await owner('put', `/stock/${s.id}`, body)).status).toBe(400); // reason needed
+    data(await owner('put', `/stock/${s.id}`, { ...body, reason: 'wajan galat tha' }));
+    const au = data(await owner('get', '/audit?action=stock_edit'));
+    expect(au[0].detail.before.gross_mg).toBe(3000);
     const lb = data(await staff('get', `/stock/labels?ids=${s.id}`));
     expect(lb.rows[0].qr).toMatch(/^data:image/);
   });

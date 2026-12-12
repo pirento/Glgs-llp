@@ -25,6 +25,7 @@ export default function BillView() {
   if (!data) return <Loader />;
   const { bill: b, payments, open, qr, words, settings: s, creditNote: cn } = data;
   const isInv = b.kind === 'invoice';
+  const closed = b.quote_state === 'rejected' || b.quote_state === 'expired';
   const waText = fill(s.bill.whatsapp, {
     name: b.customer_name || '',
     shop: s.shop.name,
@@ -206,11 +207,27 @@ export default function BillView() {
           <form
             className="card"
             onSubmit={submit(async f => {
-              const r = await api.post(`/invoices/${id}/convert`, { keepQuotationRate: !!f.keep, payments: modesOf(f, ['cash', 'upi', 'card', 'bank']) });
+              const r = await api.post(`/invoices/${id}/convert`, {
+                keepQuotationRate: !!f.keep,
+                override: !!f.override,
+                payments: modesOf(f, ['cash', 'upi', 'card', 'bank']),
+              });
               nav('/bills/' + r.id);
             })}
           >
             <h2>Quotation se invoice</h2>
+            {closed && (
+              <p className="err">
+                Ye quotation {b.quote_state === 'rejected' ? 'grahak ne mana kar di thi' : 'ki validity khatam ho chuki hai'}.{' '}
+                {isOwner ? 'Phir bhi bill banana hai to neeche tick karo.' : 'Sirf owner bill bana sakta hai.'}
+              </p>
+            )}
+            {closed && isOwner && (
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input type="checkbox" name="override" required style={{ width: 'auto', minHeight: 0 }} /> Haan, phir bhi bill banao
+              </label>
+            )}
+            <RateCompare lines={b.data?.calc?.lines || []} />
             {isOwner ? (
               <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input type="checkbox" name="keep" style={{ width: 'auto', minHeight: 0 }} /> Quotation wala rate rakho (warna aaj ka rate)
@@ -233,5 +250,40 @@ export default function BillView() {
       </div>
       <InvoiceDoc b={b} payments={payments} open={open} qr={qr} words={words} s={s} cn={cn} copy={copy} />
     </>
+  );
+}
+
+// Quotation rate vs today's board, per metal line, so the owner sees the difference before converting.
+function RateCompare({ lines }) {
+  const { data } = useLoad(() => api.get('/rates'), []);
+  const rows = lines.filter(l => l.rate);
+  if (!data || !rows.length) return null;
+  const today = Object.fromEntries(data.rates.map(r => [`${r.metal}|${r.purity}`, r.paise_per_g]));
+  return (
+    <table style={{ marginBottom: 12 }}>
+      <thead>
+        <tr>
+          <th>Saamaan</th>
+          <th className="num">Quotation rate /g</th>
+          <th className="num">Aaj ka rate /g</th>
+          <th className="num">Farak</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((l, i) => {
+          const t = today[`${l.metal_type}|${l.purity}`];
+          return (
+            <tr key={i}>
+              <td>
+                {l.desc || l.metal_type} {l.purity}
+              </td>
+              <td className="num">₹{M(l.rate)}</td>
+              <td className="num">{t ? '₹' + M(t) : '—'}</td>
+              <td className="num">{t ? (t >= l.rate ? '+' : '−') + '₹' + M(Math.abs(t - l.rate)) : ''}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }

@@ -11,6 +11,7 @@ export default function Import() {
   const { data: batches, error, reload } = useLoad(() => api.get('/imports/batches'), []);
   const [kind, setKind] = useState('udhaar');
   const [csv, setCsv] = useState('');
+  const [fileName, setFileName] = useState('');
   const [res, setRes] = useState(null);
   const [msg, setMsg] = useState({});
   const check = async e => {
@@ -18,15 +19,17 @@ export default function Import() {
     setMsg({});
     setRes(null);
     try {
-      const text = await e.currentTarget.file.files[0].text();
+      const f = e.currentTarget.file.files[0];
+      const text = await f.text();
       setCsv(text);
+      setFileName(f.name);
       setRes(await api.post('/imports/' + kind, { csv: text }));
     } catch (x) {
       setMsg({ err: x.message });
     }
   };
   const commit = async () => {
-    const r = await api.post('/imports/' + kind, { csv, commit: true });
+    const r = await api.post('/imports/' + kind, { csv, commit: true, file_name: fileName });
     setMsg({ ok: `Batch save ho gaya (${r.ok} line). Ab party-wise total purane register se milao.` });
     setRes(null);
     reload();
@@ -102,10 +105,11 @@ export default function Import() {
       <div className="card">
         <h2>Pichhle import</h2>
         <Err error={error} />
-        <Table cols={['Type', 'Lines', 'Kisne', 'Kab', '']}>
+        <Table cols={['Type', 'File', 'Lines', 'Kisne', 'Kab', '']}>
           {(batches || []).map(b => (
             <tr key={b.id}>
               <td>{b.kind}</td>
+              <td>{b.file_name || '—'}</td>
               <td>{b.rows_count}</td>
               <td>{b.user}</td>
               <td>{dt(b.created_at)}</td>

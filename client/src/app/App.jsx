@@ -18,6 +18,7 @@ const BillView = p(() => import('../pages/BillView.jsx'));
 const CreditNote = p(() => import('../pages/CreditNote.jsx'));
 const PurchaseForm = p(() => import('../pages/PurchaseForm.jsx'));
 const PurchaseList = p(() => import('../pages/PurchaseList.jsx'));
+const Payments = p(() => import('../pages/Payments.jsx'));
 const PurchaseView = p(() => import('../pages/PurchaseView.jsx'));
 const Parties = p(() => import('../pages/Parties.jsx'));
 const PartyView = p(() => import('../pages/PartyView.jsx'));
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="bills/:id/edit" element={<S c={BillForm} />} />
         <Route path="credit-notes/:id" element={<S c={CreditNote} />} />
         <Route path="purchases" element={<S c={PurchaseList} />} />
+        <Route path="payments" element={<S c={Payments} />} />
         <Route path="purchases/:id" element={<S c={PurchaseView} />} />
         <Route path="purchases/:id/edit" element={<S c={PurchaseForm} />} />
         <Route path="parties" element={<S c={Parties} />} />

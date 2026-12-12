@@ -1,6 +1,6 @@
 // Dashboard for any date range (default today): sale, money by mode, old gold, plus today's udhaar / girvi / advance
 // position, a daily sale chart, open quotations, the rate board and the latest bills. Every card links to its report.
-import { Invoice, Payment, Purchase, Girvi, Advance, Rate } from '../models/index.js';
+import { Invoice, Payment, Purchase, Girvi, Advance, Rate, Stock, KarigarTxn } from '../models/index.js';
 import { girviInterest } from '../utils/calc.js';
 import { DATE } from '../utils/http.js';
 import { todayIST, addDays, daysBetween } from '../utils/dates.js';
@@ -8,6 +8,7 @@ import { getSettings } from './settingsService.js';
 import { udhaarList } from './khataService.js';
 import { advanceState } from './advanceService.js';
 import { backupStatus } from './backupService.js';
+import { listKarigars } from './karigarService.js';
 
 export async function dashboard(query, user) {
   const t = todayIST();
@@ -70,6 +71,17 @@ export async function dashboard(query, user) {
     { $group: { _id: '$date', n: { $sum: 1 }, total: { $sum: '$total' } } },
     { $sort: { _id: 1 } },
   ]);
+  // Alerts: pieces out on approval over 7 days; karigars holding the shop's metal with no entry for 30 days.
+  const approvalOld = await Stock.countDocuments({ status: 'approval', approval_date: { $lt: addDays(t, -7) } });
+  const last = new Map(
+    (await KarigarTxn.aggregate([{ $match: { cancelled: false } }, { $group: { _id: '$karigar_id', d: { $max: '$date' } } }])).map(x => [String(x._id), x.d]),
+  );
+  const kHold = (await listKarigars()).filter(k => (k.gold_mg > 0 || k.silver_mg > 0) && (last.get(k.id) || '') < addDays(t, -30));
+  const karigar = {
+    n: kHold.length,
+    gold_mg: kHold.reduce((x, k) => x + Math.max(k.gold_mg, 0), 0),
+    silver_mg: kHold.reduce((x, k) => x + Math.max(k.silver_mg, 0), 0),
+  };
   const quotes = await Invoice.find({ kind: 'quotation', status: 'active', quote_status: 'open' }, 'date valid_days').lean();
   return {
     from,
@@ -89,5 +101,7 @@ export async function dashboard(query, user) {
     recent: (await Invoice.find({}, 'kind number date customer_name total status').sort({ _id: -1 }).limit(6).lean()).map(r => ({ ...r, id: String(r._id) })),
     backup: user.role === 'owner' ? await backupStatus() : null,
     maintenance: settings.system.maintenance,
+    approvalOld,
+    karigar,
   };
 }

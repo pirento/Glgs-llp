@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
+import { randomUUID } from 'node:crypto';
 import { securityHeaders } from './middlewares/security.js';
 import { errorHandler, notFound } from './middlewares/error.js';
 import api from './routes/index.js';
@@ -13,6 +14,13 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  // Request ID: shown in error answers and server logs, so a problem the shop reports can be found in the logs.
+  app.use((req, res, next) => {
+    const given = String(req.get('x-request-id') || '');
+    req.id = /^[\w-]{8,64}$/.test(given) ? given : randomUUID();
+    res.set('X-Request-Id', req.id);
+    next();
+  });
   app.use(securityHeaders);
   app.use(compression());
   app.use(express.json({ limit: '5mb' }));

@@ -53,6 +53,8 @@ const MENU = [
       ['/bills', 'list', 'Bills'],
       ['/quotations', 'clip', 'Quotations'],
       ['/purchases', 'tag', 'Kharid vouchers'],
+      ['/payments', 'rate', 'Payments'],
+      ['/reports/daybook', 'clock', 'Day book'],
       ['/reports', 'report', 'Reports'],
     ],
   ],
@@ -105,6 +107,19 @@ export default function AppLayout() {
     const mo = new MutationObserver(label);
     mo.observe(el, { childList: true, subtree: true });
     return () => mo.disconnect();
+  }, []);
+
+  // Internet gone: say so at once, so nobody types a bill that cannot be saved.
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true),
+      off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
   }, []);
 
   const logout = async () => {
@@ -160,6 +175,11 @@ export default function AppLayout() {
       <div className="content">
         <TopSearch />
         <main id="main" tabIndex={-1} ref={mainRef}>
+          {!online && (
+            <div className="banner noprint" role="alert">
+              Internet band hai. Jo bhi save karoge wo abhi nahi jayega: net aane ka intezaar karo.
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

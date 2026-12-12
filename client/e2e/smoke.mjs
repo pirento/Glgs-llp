@@ -92,6 +92,25 @@ await step('jama against the bill', async () => {
   await page.locator('form:has(#ja) button.btn.primary').click();
   await page.waitForSelector('text=ab baaki ₹53,600.00');
 });
+await step('payments register shows the jama', async () => {
+  await page.goto(B + '/payments');
+  await page.waitForSelector('td:has-text("Khata jama")');
+  await page.waitForSelector('text=Aaya ₹70,000.00');
+});
+await step('quotation converts with rate comparison', async () => {
+  await page.goto(B + '/new/quotation');
+  await page.fill('#c-mobile', '9876543210');
+  await page.fill('#c-name', 'Ramesh Kumar');
+  await page.locator('input[placeholder="0.000"]').first().fill('5');
+  await page.locator('button.btn.primary:has-text("Save")').first().click();
+  await page.waitForURL(/\/bills\/[0-9a-f]{24}/);
+  const qUrl = page.url();
+  await click('Invoice banao');
+  await page.waitForSelector('th:has-text("Aaj ka rate /g")');
+  await page.locator('form:has(th) button.btn.primary').click();
+  await page.waitForURL(u => u.href !== qUrl && /\/bills\/[0-9a-f]{24}$/.test(u.pathname));
+  await page.waitForSelector('text=Tax Invoice');
+});
 await step('karigar fine weight', async () => {
   await page.goto(B + '/karigars');
   await page.fill('#kn', 'Suresh');
@@ -128,6 +147,7 @@ await step('every screen opens', async () => {
     '/bills',
     '/quotations',
     '/purchases',
+    '/payments',
     '/parties',
     '/advances',
     '/advances/new',

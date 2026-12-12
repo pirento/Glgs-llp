@@ -24,6 +24,7 @@ Statuses: NOT_STARTED · IN_PROGRESS · BLOCKED · REVIEW · DONE
 | 6   | Reports (15), dashboard, search, AI drafts, backup/restore, audit                     | DONE   | 39/39 server tests pass                    |
 | 7   | React client (design system, all screens, print)                                      | DONE   | `client/`; build in CI; smoke test below   |
 | 8   | MySQL → Mongo migration, deploy guide, e2e, CI                                        | DONE   | see Phase 8 notes                          |
+| 9   | Blueprint gap check and fixes                                                         | DONE   | see Phase 9 notes; 46/46 server, e2e 11/11 |
 
 ## Phase 7 notes (React client)
 
@@ -40,6 +41,24 @@ Statuses: NOT_STARTED · IN_PROGRESS · BLOCKED · REVIEW · DONE
 - `client/e2e/smoke.mjs` (`npm run e2e` in `client/`): in-memory MongoDB + real server + browser; runs in CI.
 - Docs: `DEPLOYMENT_GUIDE.md`, `API_DOCUMENTATION.md`, `DATABASE_SCHEMA.md`, `FINANCIAL_CALCULATIONS.md`; README points to them.
 
+## Phase 9 notes (blueprint gap check)
+
+Checked every blueprint section against the app (`docs/PRODUCT_DEVELOPMENT_BLUEPRINT.md` has the map and the owner's deviations). Built what was missing:
+
+- Bills, credit notes and kharid vouchers keep a snapshot of shop / bank / GST / terms at save time, so changing Settings later never changes an old print.
+- Quotation: a rejected or expired one converts only when the owner ticks "phir bhi bill banao" (409 `quote_closed` otherwise; audit notes the override). Convert panel shows quotation rate vs today's rate per line.
+- Bill register: filters for payment mode and metal; search also finds an exact rupee total.
+- Stock edit needs a reason; the audit keeps before / after values.
+- Payments register page (`/payments`) and Day book in the menu.
+- Bill form: camera QR scan of the stock label fills a line (HUID, weight, purity).
+- Party statement: date range with opening balance.
+- Dashboard alerts: pieces on approval over 7 days; karigar holding metal with no entry for 30 days.
+- Request ID on every answer (`X-Request-Id`, also in error JSON and server error logs).
+- Restore CLI makes a backup of today's data before restoring (and does not prune old backups then).
+- Import batch keeps the CSV file name; offline banner when the internet drops.
+- Tests: server 46/46 (new: quotation override, settings snapshot, register filters, stock edit reason); e2e 11/11 (new: payments register, quotation → bill with rate comparison).
+
 ## Open questions for the owner
 
+- Partial / item-wise return, installable PWA, printer + scanner models (see blueprint map).
 - Node hosting for the app (Atlas is the database): a VPS (Hostinger VPS etc.), Render or Railway. Hostinger shared hosting cannot run it.

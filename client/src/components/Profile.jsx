@@ -34,6 +34,7 @@ export default function Profile({ id, openJama = false, backTo }) {
   const [tab, setTab] = useState(null);
   const [box, setBox] = useState(openJama ? { kind: 'jama' } : null);
   const [msg, setMsg] = useState('');
+  const [range, setRange] = useState({ from: '', to: '' }); // statement period; empty = whole khata
   useEffect(() => setMsg(''), [id]);
   if (error) return <Err error={error} />;
   if (!data || !S) return <Loader />;
@@ -42,6 +43,9 @@ export default function Profile({ id, openJama = false, backTo }) {
     u = ud.find(x => x.id === p.id);
   const net = d.balance,
     openTotal = d.openBills.reduce((s, b) => s + b.open_amount, 0);
+  // Statement period: rows inside the range; opening = running balance just before it.
+  const shown = d.ledger.filter(l => (!range.from || l.date >= range.from) && (!range.to || l.date <= range.to));
+  const opening = range.from ? d.ledger.filter(l => l.date < range.from).at(-1)?.balance || 0 : 0;
   const overdueBills = d.openBills.filter(b => b.due_date && String(b.due_date).slice(0, 10) < today());
   const chalu = d.advances.filter(a => a.status === 'chalu'),
     advMoney = chalu.reduce((s, a) => s + a.left, 0),
@@ -340,12 +344,31 @@ export default function Profile({ id, openJama = false, backTo }) {
           </Table>
         )}
         {curTab === 'khata' && (
+          <div className="row noprint" style={{ marginBottom: 8 }}>
+            {[
+              ['from', 'Se'],
+              ['to', 'Tak'],
+            ].map(([k, t]) => (
+              <div key={k}>
+                <label htmlFor={`st-${k}`}>{t}</label>
+                <input id={`st-${k}`} type="date" value={range[k]} onChange={e => setRange(r => ({ ...r, [k]: e.target.value }))} />
+              </div>
+            ))}
+            {(range.from || range.to) && (
+              <button className="btn small" style={{ flex: '0 0 auto', alignSelf: 'end' }} onClick={() => setRange({ from: '', to: '' })}>
+                Poora khata
+              </button>
+            )}
+          </div>
+        )}
+        {curTab === 'khata' && (
           <div className="doc inv">
             <DocHeader
               s={S}
               title="Party Statement"
               pairs={[
                 ['Date', dmy(today())],
+                ...(range.from || range.to ? [['Period', `${range.from ? dmy(range.from) : 'shuru'} – ${range.to ? dmy(range.to) : 'aaj'}`]] : []),
                 [net >= 0 ? 'Baaki (lena)' : 'Dukaan ko dena', '₹ ' + M(Math.abs(net))],
               ]}
             />
@@ -371,7 +394,14 @@ export default function Profile({ id, openJama = false, backTo }) {
             </div>
             <div className="box" style={{ padding: '8px 12px' }}>
               <Table cols={['Date', 'Type', 'Ref', 'Note', 'Debit (lena)', 'Credit (jama)', 'Balance']} num={[4, 5, 6]}>
-                {d.ledger.map(l => (
+                {range.from && (
+                  <tr>
+                    <td>{dmy(range.from)}</td>
+                    <td colSpan={5}>Opening balance (pichhla baaki)</td>
+                    <td className="n">{M(opening)}</td>
+                  </tr>
+                )}
+                {shown.map(l => (
                   <tr key={l.id}>
                     <td>{dmy(l.date)}</td>
                     <td>{l.ref_type}</td>

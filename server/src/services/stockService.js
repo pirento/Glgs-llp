@@ -105,11 +105,13 @@ export async function addStock(user, b) {
   return { id: String(s._id) };
 }
 export async function editStock(user, id, b) {
+  const reason = str(b.reason);
+  if (!reason) throw bad('Badlav ka kaaran likho');
   const x = await checkStock(b, id);
-  const u = await Stock.updateOne({ _id: id, status: { $in: ['in', 'approval'] } }, x);
-  if (!u.matchedCount) throw bad('Sirf dukaan mein rakha ya approval wala saamaan badal sakte hain');
-  await move(null, [id], 'edit', user, '', `${x.item} ${(x.gross_mg / 1000).toFixed(3)} g`);
-  await audit(user, 'stock_edit', 'stock', id, x);
+  const before = await Stock.findOneAndUpdate({ _id: id, status: { $in: ['in', 'approval'] } }, x).lean();
+  if (!before) throw bad('Sirf dukaan mein rakha ya approval wala saamaan badal sakte hain');
+  await move(null, [id], 'edit', user, '', `${reason}: ${x.item} ${(before.gross_mg / 1000).toFixed(3)} → ${(x.gross_mg / 1000).toFixed(3)} g`);
+  await audit(user, 'stock_edit', 'stock', id, { reason, before: Object.fromEntries(Object.keys(x).map(k => [k, before[k]])), after: x });
 }
 export async function deleteStock(user, id) {
   const it = await Stock.findById(id).lean();

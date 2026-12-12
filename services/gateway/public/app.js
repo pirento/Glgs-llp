@@ -65,6 +65,10 @@ async function download(url) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+// Print buttons: data-print (no inline onclick, so the page can forbid inline scripts).
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-print]')) print();
+});
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-dl]');
   if (!a) return;
@@ -943,7 +947,7 @@ async function billView(id) {
       isInv ? 'Bill ' + b.number : 'Quotation ' + b.number,
       `
       ${isInv ? `<label class="sr" for="copy">Copy</label><select id="copy" style="width:auto">${COPIES.map(x => opt(x, x, copy)).join('')}</select>` : ''}
-      <button class="btn dark" onclick="print()">Print / PDF</button>
+      <button class="btn dark" data-print>Print / PDF</button>
       <button class="btn" id="cprint">Colour print</button>
       <button class="btn" id="thermal">80mm thermal</button>
       ${waBtn(b.mobile, waText)}
@@ -1185,7 +1189,7 @@ async function purchaseView(id) {
   main.innerHTML =
     top(
       'Voucher ' + p.number,
-      `<button class="btn dark" onclick="print()">Print / PDF</button>
+      `<button class="btn dark" data-print>Print / PDF</button>
     ${!cancelled && isOwner() ? '<button class="btn danger" id="pcancel">Cancel</button>' : ''}
     ${!cancelled && isOwner() ? `<a class="btn" href="#/edit/purchase/${p.id}">Badlo (edit)</a>` : ''}${isOwner() ? '<button class="btn danger" id="pdel">Delete</button>' : ''}`,
     ) +
@@ -1696,7 +1700,7 @@ async function udhaar(sel) {
   let f = sessionStorage.getItem('uf');
   if (!FILTERS[f]) f = todo.length ? 'todo' : 'all';
   main.innerHTML =
-    top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button><button class="btn" onclick="print()">Print</button>') +
+    top('Udhaar', '<button class="btn" data-dl="/api/reports/udhaar?format=csv">Excel</button><button class="btn" data-print>Print</button>') +
     `
     <h2 class="print-only">${esc(S.shop.name)}: Udhaar register · ${dmy(today())}</h2>
     <div class="grid g4 ukpi" style="margin-bottom:16px">
@@ -2016,7 +2020,7 @@ async function advanceView(id) {
   main.innerHTML =
     top(
       'Advance ' + a.number,
-      `<button class="btn dark" onclick="print()">Receipt print / PDF</button>${waBtn(a.mobile, waText)}
+      `<button class="btn dark" data-print>Receipt print / PDF</button>${waBtn(a.mobile, waText)}
       ${a.status === 'chalu' && canWrite() ? '<button class="btn primary" id="advbill">Bill banao (is advance se)</button>' : ''}
       ${isOwner() && !a.refund_date ? '<button class="btn" id="advedit">Badlo</button>' : ''}
       ${isOwner() && a.status === 'chalu' ? '<button class="btn danger" id="advback">Wapas do</button>' : ''}
@@ -2196,7 +2200,7 @@ async function girviView(id) {
   main.innerHTML =
     top(
       'Girvi ' + g.old_no,
-      (chalu ? waBtn(g.mobile, gMsg) : '') + '<button class="btn dark" onclick="print()">Receipt print</button><a class="btn" href="#/girvi">← Sab girvi</a>',
+      (chalu ? waBtn(g.mobile, gMsg) : '') + '<button class="btn dark" data-print>Receipt print</button><a class="btn" href="#/girvi">← Sab girvi</a>',
     ) +
     `
     ${
@@ -2314,10 +2318,10 @@ async function reports(name = 'daybook') {
   const link = (n, extra = {}) => '#/reports/' + n + '?' + new URLSearchParams(Object.fromEntries(Object.entries({ from, to, ...extra }).filter(([, v]) => v)));
 
   main.innerHTML =
-    top('Reports', `<button class="btn" id="csv">Excel download</button><button class="btn dark" onclick="print()">Print / PDF</button>`) +
+    top('Reports', `<button class="btn" id="csv">Excel download</button><button class="btn dark" data-print>Print / PDF</button>`) +
     `
     <div class="card noprint rep-pick"><h2>Kaunsi report</h2>
-      <select class="rep-select" aria-label="Kaunsi report" onchange="location.hash = this.value">${groups
+      <select class="rep-select" aria-label="Kaunsi report">${groups
         .map(
           g =>
             `<optgroup label="${esc(g)}">${LIST.filter(r => r.group === g)
@@ -2356,6 +2360,7 @@ async function reports(name = 'daybook') {
       </div></form>
     <div id="rout"><p class="muted">Report ban rahi hai…</p></div>`;
 
+  main.querySelector('.rep-select').onchange = e => (location.hash = e.target.value);
   // Apply = put the filters in the address; route() then draws the page again with them.
   const rf = document.getElementById('rf');
   const go = () => {
@@ -2597,7 +2602,7 @@ async function stockView() {
 async function labelsView(ids) {
   const { rows, shop } = await api('/api/stock/labels?ids=' + ids);
   main.innerHTML =
-    top('Stock label', '<button class="btn dark" onclick="print()">Print</button><a class="btn" href="#/stock">← Stock</a>') +
+    top('Stock label', '<button class="btn dark" data-print>Print</button><a class="btn" href="#/stock">← Stock</a>') +
     `
     <p class="muted noprint">QR mein HUID hai: scanner se scan karo to bill ke HUID dabbe mein seedha aa jayega. Bina HUID wale saamaan par QR nahi chhapta.</p>
     <div class="labels">${rows
@@ -2655,7 +2660,7 @@ async function karigarView(id) {
   const KIND = { issue: 'Diya (metal)', receive: 'Wapas aaya', pay: 'Majdoori di' };
   const metalSel = `<div><label for="kt-metal">Metal</label><select id="kt-metal" name="metal">${opt('gold', 'Gold')}${opt('silver', 'Chandi')}</select></div>`;
   main.innerHTML =
-    top(k.name, `<button class="btn dark" onclick="print()">Statement print</button><a class="btn" href="#/karigar">← Sab karigar</a>`) +
+    top(k.name, `<button class="btn dark" data-print>Statement print</button><a class="btn" href="#/karigar">← Sab karigar</a>`) +
     `
     <div class="grid g3" style="margin-bottom:16px">
       <div class="kpi dark"><span>Gold unke paas (fine)</span><b>${KG(b.gold_mg)}</b><small>${b.gold_mg < 0 ? 'unka dukaan par baaki' : 'dukaan ka unke paas'}</small></div>
@@ -2979,6 +2984,7 @@ async function backupView() {
     `
     <div class="card"><h2>Backup kaise kaam karta hai</h2><ol style="margin:0;padding-left:20px;line-height:1.7">
       <li>${d.auto ? 'Har din apne aap ek backup file server par banti hai (saara data: bill, udhaar, girvi, stock, karigar, settings). Aakhri 30 din ki rakhi jaati hain.' : '<b>Roz ka apne aap backup band hai</b> (BACKUP_DIR=off). Hosting ka backup chalu rakho, ya yahan se khud banao.'}</li>
+      <li>${d.offsite ? 'Har backup apne aap <b>cloud bucket</b> (Cloudflare R2 / Backblaze) par bhi jaata hai.' : '<b>Cloud backup set nahi hai</b>: .env mein BACKUP_S3_* bharo to har backup apne aap Cloudflare R2 / Backblaze par bhi jayega.'}</li>
       <li><b>Hafte mein ek baar "Download" dabao</b> aur file Google Drive / pen drive mein rakho. Server ya hosting kharab ho jaye to yahi file kaam aayegi.</li>
       <li>Data wapas laana (restore) server par hota hai: <code>npm run restore -- backups/FILE_KA_NAAM</code>. Ye abhi ka saara data badal deta hai, pehle apne aap ek naya backup banata hai, aur "RESTORE" likhne par hi chalta hai.</li></ol></div>
     <div class="card"><h2>Server par backup files</h2>${table(
@@ -2995,7 +3001,11 @@ async function backupView() {
     try {
       const b = await post('/api/backup');
       await route();
-      flash(document.getElementById('bmsg'), `Backup ban gaya: ${b.name} (${b.rows} entries)`, true);
+      flash(
+        document.getElementById('bmsg'),
+        `Backup ban gaya: ${b.name} (${b.rows} entries)${b.offsite === 'ok' ? ' · cloud par bhi chala gaya' : b.offsite ? ' · cloud par NAHI gaya: ' + b.offsite : ''}`,
+        b.offsite === null || b.offsite === 'ok',
+      );
     } catch (x) {
       flash(document.getElementById('bmsg'), x.message);
       e.target.disabled = false;

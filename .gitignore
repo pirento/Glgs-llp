@@ -1,3 +1,5 @@
 node_modules/
 .env
 backups/
+server/test-backups/
+client/dist/

@@ -1,0 +1,39 @@
+# Every push and pull request: install, unit tests, formatting, audit — old app (root), MERN server and React client.
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run format:check
+      - run: npm audit --omit=dev --audit-level=high
+      - name: server (MERN)
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+          npx prettier --check .
+          npm audit --omit=dev --audit-level=high
+      - name: client (React)
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+          npm audit --omit=dev --audit-level=high
+      - name: e2e (browser smoke test)
+        working-directory: client
+        run: |
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+          npm run e2e

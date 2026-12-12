@@ -1,0 +1,16 @@
+import { Router } from 'express';
+import * as c from '../controllers/stockController.js';
+import { ownerOnly } from '../middlewares/auth.js';
+import { ah } from '../utils/http.js';
+const r = Router();
+r.get('/', ah(c.list));
+r.get('/labels', ah(c.labels));
+r.get('/movements', ah(c.movements));
+r.get('/huid/:huid', ah(c.huid));
+r.post('/', ah(c.add));
+r.put('/:id', ownerOnly, ah(c.edit));
+r.delete('/:id', ownerOnly, ah(c.remove));
+r.post('/:id/out', ownerOnly, ah(c.out));
+r.post('/:id/approval', ah(c.approval));
+r.post('/:id/back', ah(c.back));
+export default r;

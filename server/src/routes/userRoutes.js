@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import * as c from '../controllers/userController.js';
+import { ownerOnly } from '../middlewares/auth.js';
+import { ah } from '../utils/http.js';
+const r = Router();
+r.use(ownerOnly);
+r.get('/', ah(c.list));
+r.post('/', ah(c.create));
+r.patch('/:id', ah(c.update));
+r.post('/:id/reset', ah(c.reset));
+export default r;

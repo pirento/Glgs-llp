@@ -4,6 +4,7 @@ import { q, one, audit, getSettings } from '../../shared/db.js';
 import { h, bad, owner } from '../../shared/http.js';
 import { clerkUser, sendInvite, CLERK_HOST } from './auth.js';
 import { makeBackup, listBackups, backupPath, BACKUP_DIR } from '../../shared/backup.js';
+import { offsiteOn } from '../../shared/offsite.js';
 
 // Gateway's own routes: public config, login check, users. Body parsing is per route,
 // so request bodies meant for other services are streamed through untouched.
@@ -72,7 +73,7 @@ export const accountRoutes = express.Router();
 
   // ---------- backup (owner only) ----------
   // List the files on the server, make one now, or download one to keep on the phone / Google Drive.
-  r.get('/api/backup', owner, (req, res) => res.json({ dir: BACKUP_DIR, auto: process.env.BACKUP_DIR !== 'off', files: listBackups() }));
+  r.get('/api/backup', owner, (req, res) => res.json({ dir: BACKUP_DIR, auto: process.env.BACKUP_DIR !== 'off', offsite: offsiteOn(), files: listBackups() }));
   r.post(
     '/api/backup',
     owner,

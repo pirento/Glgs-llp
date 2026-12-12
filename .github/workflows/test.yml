@@ -1,4 +1,4 @@
-# Every push and pull request: install, unit tests, formatting.
+# Every push and pull request: install, unit tests, formatting, audit — old app (root) and new MERN server.
 name: test
 on: [push, pull_request]
 jobs:
@@ -10,7 +10,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
       - run: npm ci
       - run: npm test
       - run: npm run format:check
       - run: npm audit --omit=dev --audit-level=high
+      - name: server (MERN)
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+          npx prettier --check .
+          npm audit --omit=dev --audit-level=high

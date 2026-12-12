@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import * as c from '../controllers/settingController.js';
+import { ownerOnly } from '../middlewares/auth.js';
+import { ah } from '../utils/http.js';
+const r = Router();
+r.get('/settings', ah(c.get));
+r.put('/settings', ownerOnly, ah(c.put));
+r.get('/rates', ah(c.listRates));
+r.put('/rates', ownerOnly, ah(c.saveRates));
+r.get('/rates/history', ah(c.history));
+export default r;

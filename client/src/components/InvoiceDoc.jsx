@@ -19,7 +19,7 @@ const Gst = ({ x, pct }) =>
     </>
   );
 
-export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, cn, copy }) {
+export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, cns = [], copy }) {
   const c = b.data.calc,
     isInv = b.kind === 'invoice',
     L = c.lines;
@@ -54,7 +54,9 @@ export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, c
     ) : b.status === 'converted' ? (
       <div className="stamp soft">INVOICE BAN CHUKA</div>
     ) : b.status === 'returned' ? (
-      <div className="stamp soft">WAPSI · {cn?.number || ''}</div>
+      <div className="stamp soft">WAPSI · {cns.at(-1)?.number || ''}</div>
+    ) : b.returned_lines?.length ? (
+      <div className="stamp soft">KUCH SAAMAAN WAPAS</div>
     ) : null;
   return (
     <>
@@ -315,7 +317,9 @@ export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, c
           </div>
         </article>
       )}
-      {cn && <CreditNoteDoc b={b} cn={cn} s={s} />}
+      {cns.map(cn => (
+        <CreditNoteDoc key={cn._id} b={b} cn={cn} s={s} />
+      ))}
     </>
   );
 }
@@ -354,7 +358,24 @@ export function CreditNoteDoc({ b, cn, s }) {
       <div className="box cols sum">
         <div>
           <span className="lbl">Wapas</span>
-          <p>Poora bill {b.number} wapas liya gaya. Gehne stock mein wapas.</p>
+          {cn.data?.lines && !cn.data.full ? (
+            <>
+              <p>Bill {b.number} se ye saamaan wapas liya gaya (stock mein wapas):</p>
+              <ul>
+                {cn.data.lines.map(i => {
+                  const l = b.data.calc.lines[i];
+                  return (
+                    <li key={i}>
+                      {l.desc || (l.metal_type === 'gold' ? 'Gold jewellery' : 'Silver article')} {l.purity}
+                      {l.huid ? ` · HUID ${l.huid}` : ''} · {W(l.net_mg)} g · ₹{M(l.amount)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : (
+            <p>Poora bill {b.number} wapas liya gaya. Gehne stock mein wapas.</p>
+          )}
         </div>
         <div className="amounts">
           <table>

@@ -18,6 +18,9 @@ const s = new Schema(
     password_changed_at: Date,
     // part of every access token; raised on password change / reset / switch-off, so older tokens stop working at once
     token_version: { type: Number, default: 0 },
+    // forgotten password: sha256 of the emailed one-time token, valid 30 minutes
+    reset_token_hash: { type: String, default: '', select: false },
+    reset_expires: Date,
   },
   opts({
     toJSON: {

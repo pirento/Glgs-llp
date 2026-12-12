@@ -17,7 +17,16 @@ const PORT = 3099,
 const rs = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
 const srv = spawn('node', ['src/server.js'], {
   cwd: root + 'server',
-  env: { ...process.env, NODE_ENV: 'development', PORT: String(PORT), MONGODB_URI: rs.getUri('glgs'), BACKUP_DIR: 'test-backups' },
+  env: {
+    ...process.env,
+    NODE_ENV: 'development',
+    PORT: String(PORT),
+    MONGODB_URI: rs.getUri('glgs'),
+    BACKUP_DIR: 'test-backups',
+    // email on, to a closed port: the send fails in the background (logged), the screens still work
+    SMTP_URL: 'smtp://127.0.0.1:1',
+    APP_URL: B,
+  },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
 for (let i = 0; i < 40; i++) {
@@ -111,6 +120,24 @@ await step('quotation converts with rate comparison', async () => {
   await page.waitForURL(u => u.href !== qUrl && /\/bills\/[0-9a-f]{24}$/.test(u.pathname));
   await page.waitForSelector('text=Tax Invoice');
 });
+await step('part return of one line', async () => {
+  await page.goto(B + '/new/invoice');
+  await page.fill('#c-mobile', '9876543210');
+  await page.fill('#c-name', 'Ramesh Kumar');
+  await click('+ Gold line');
+  const wt = page.locator('input[placeholder="0.000"][aria-label="Gross weight"]');
+  await wt.nth(0).fill('10');
+  await wt.nth(1).fill('2');
+  await click('Save aur print');
+  await page.waitForURL(/\/bills\/[0-9a-f]{24}/);
+  await click('Wapsi (credit note)');
+  await page.locator('form:has(#rtr) input[type=checkbox]').first().uncheck();
+  await page.fill('#rtr', 'size chhota');
+  await page.locator('form:has(#rtr) button.btn.danger').click();
+  await page.waitForSelector('text=KUCH SAAMAAN WAPAS');
+  await page.waitForSelector('a:has-text("CN/")');
+  if (!(await page.locator('.doc').last().innerText()).includes('se ye saamaan wapas liya gaya')) throw new Error('credit note lines missing');
+});
 await step('karigar fine weight', async () => {
   await page.goto(B + '/karigars');
   await page.fill('#kn', 'Suresh');
@@ -168,6 +195,20 @@ await step('every screen opens', async () => {
     if (!(await page.locator('main').innerText()).trim()) bad.push(r);
   }
   if (bad.length) throw new Error('empty: ' + bad.join(' '));
+});
+
+await step('forgot password screens (logged out)', async () => {
+  const p2 = await (await browser.newContext()).newPage();
+  await p2.goto(B + '/');
+  await p2.click('button:has-text("Password bhool gaye?")');
+  await p2.fill('input[name=email]', 'nobody@example.com');
+  await p2.click('button:has-text("Reset link bhejo")');
+  await p2.waitForSelector('text=link bhej diya hai');
+  await p2.goto(B + '/reset-password?token=wrong-token');
+  await p2.fill('input[name=password]', 'Brand-new-pass-77');
+  await p2.fill('input[name=password2]', 'Brand-new-pass-77');
+  await p2.click('button:has-text("Password badlo")');
+  await p2.waitForSelector('text=Link galat hai');
 });
 
 if (errs.length) console.log('\nPage errors:\n' + errs.join('\n'));

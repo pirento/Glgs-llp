@@ -11,6 +11,8 @@ r.get('/status', ah(c.status));
 r.post('/setup', tries, ah(c.setup));
 r.post('/login', tries, ah(c.login));
 r.post('/login/2fa', tries, ah(c.login2fa));
+r.post('/password/forgot', limit(env.isTest ? 1e6 : 5, 15 * 60e3), ah(c.forgot));
+r.post('/password/reset', tries, ah(c.reset));
 r.post('/refresh', limit(120, 60e3), ah(c.refresh));
 r.post('/logout', ah(c.logout));
 r.get('/me', authenticate, c.me);

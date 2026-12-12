@@ -1,4 +1,5 @@
 // Home + login. First run: create the owner. Then: email/username + password, and the 6-digit code if 2FA is on.
+// Forgot password: email link -> /reset-password?token=… opens the new-password form here.
 import { useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { api } from '../services/api.js';
@@ -12,6 +13,9 @@ export default function Login() {
   const [useBackup, setUseBackup] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resetToken] = useState(() => (location.pathname === '/reset-password' ? new URLSearchParams(location.search).get('token') : null));
+  const [mode, setMode] = useState(resetToken ? 'reset' : 'login'); // login | forgot | reset
+  const [note, setNote] = useState('');
   useEffect(() => {
     api
       .get('/auth/status')
@@ -37,6 +41,14 @@ export default function Login() {
     else dispatch(signedIn(d));
   });
   const twofa = submit(async f => dispatch(signedIn(await api.post('/auth/login/2fa', { mfa_token: mfa, ...f }))));
+  const forgot = submit(async f => setNote((await api.post('/auth/password/forgot', f)).message));
+  const reset = submit(async f => {
+    if (f.password !== f.password2) throw new Error('Dono password ek jaise nahi hain');
+    await api.post('/auth/password/reset', { token: resetToken, password: f.password });
+    history.replaceState(null, '', '/');
+    setMode('login');
+    setNote('Naya password ban gaya. Ab login karo.');
+  });
   const setup = submit(async f => {
     if (f.password !== f.password2) throw new Error('Dono password ek jaise nahi hain');
     dispatch(signedIn(await api.post('/auth/setup', f)));
@@ -151,6 +163,35 @@ export default function Login() {
                 {useBackup ? 'Authenticator code daalo' : 'Phone nahi hai? Backup code daalo'}
               </button>
             </form>
+          ) : mode === 'reset' ? (
+            <form className="stack-form" onSubmit={reset}>
+              <h2>Naya password rakho</h2>
+              <label>
+                Naya password (kam se kam 12 akshar)
+                <input name="password" type="password" minLength={12} required autoComplete="new-password" autoFocus />
+              </label>
+              <label>
+                Password dobara
+                <input name="password2" type="password" minLength={12} required autoComplete="new-password" />
+              </label>
+              <button className="btn primary" disabled={busy}>
+                {busy ? '…' : 'Password badlo'}
+              </button>
+            </form>
+          ) : mode === 'forgot' ? (
+            <form className="stack-form" onSubmit={forgot}>
+              <h2>Password bhool gaye</h2>
+              <label>
+                Account ka email
+                <input name="email" type="email" required autoComplete="email" autoFocus />
+              </label>
+              <button className="btn primary" disabled={busy}>
+                {busy ? '…' : 'Reset link bhejo'}
+              </button>
+              <button type="button" className="btn small" onClick={() => (setMode('login'), setNote(''))}>
+                Wapas login
+              </button>
+            </form>
           ) : (
             st && (
               <form className="stack-form" onSubmit={login}>
@@ -166,15 +207,28 @@ export default function Login() {
                 <button className="btn primary" disabled={busy}>
                   {busy ? '…' : 'Login'}
                 </button>
+                {st.email_reset && (
+                  <button type="button" className="btn small" onClick={() => (setMode('forgot'), setErr(''), setNote(''))}>
+                    Password bhool gaye?
+                  </button>
+                )}
               </form>
             )
+          )}
+          {note && (
+            <p className="msg-ok" role="status">
+              {note}
+            </p>
           )}
           {err && (
             <p className="err" role="alert">
               {err}
             </p>
           )}
-          <small>Owner, staff aur CA — sabka login yahin se. Password bhool gaye? Owner se reset karwao (Users page).</small>
+          <small>
+            Owner, staff aur CA — sabka login yahin se. {st?.email_reset ? 'Email ka link kaam na kare to' : 'Password bhool gaye?'} Owner se reset karwao
+            (Users page).
+          </small>
         </div>
       </section>
       <footer>© GLGS JEWELLERS LLP · glgs.jewellers.llp@gmail.com</footer>

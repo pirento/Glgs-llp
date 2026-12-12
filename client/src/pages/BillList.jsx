@@ -6,7 +6,7 @@ import { useMe } from '../hooks/useMe.js';
 import { useQueryForm } from '../hooks/useQueryForm.js';
 import { Err, Loader, Table, Top, BtnLink } from '../components/ui.jsx';
 import Pager from '../components/Pager.jsx';
-import { M, dmy } from '../utils/format.js';
+import { M, dmy, MODE_NAME } from '../utils/format.js';
 
 const QSTATE = { open: ['Khuli', ''], expired: ['Tareekh nikli', 'bad'], rejected: ['Mana kiya', 'bad'], accepted: ['Bill bana', 'ok'] };
 
@@ -26,7 +26,7 @@ export default function BillList({ kind }) {
       </Top>
       <form className="card row" onSubmit={submit} key={kind}>
         <div>
-          <label htmlFor="q">Dhoondo (number, naam, mobile)</label>
+          <label htmlFor="q">Dhoondo (number, naam, mobile, rakam)</label>
           <input id="q" name="q" defaultValue={params.q} />
         </div>
         <div>
@@ -52,6 +52,27 @@ export default function BillList({ kind }) {
             )}
           </select>
         </div>
+        <div>
+          <label htmlFor="mt">Metal</label>
+          <select id="mt" name="metal" defaultValue={params.metal || ''}>
+            <option value="">Sab</option>
+            <option value="gold">Gold</option>
+            <option value="silver">Chandi</option>
+          </select>
+        </div>
+        {isInv && (
+          <div>
+            <label htmlFor="md">Payment mode</label>
+            <select id="md" name="mode" defaultValue={params.mode || ''}>
+              <option value="">Sab</option>
+              {['cash', 'upi', 'card', 'bank', 'cheque'].map(m => (
+                <option key={m} value={m}>
+                  {MODE_NAME[m]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <button className="btn" style={{ flex: '0 0 auto' }}>
           Dhoondo
         </button>

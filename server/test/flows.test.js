@@ -96,6 +96,43 @@ describe('bill, udhaar, payment allocation, edit, cancel, return', () => {
     expect(await balance(partyId)).toBe(before);
     expect(data(await owner('get', `/invoices/${b.id}`)).bill.status).toBe('returned');
   });
+  test('part return: one line back, rest stays; then the rest; notes add up to the bill', async () => {
+    data(await staff('post', '/stock', { metal: 'gold', purity: '22K', item: 'Ring', gross: '3.000', huid: 'ZX12CV' }));
+    const ring = { ...haar, gross: '3.000', stone: '', hallmark: '', desc: 'Ring', huid: 'ZX12CV' };
+    const b = data(await staff('post', '/invoices', { lines: [haar, ring], customer: ram, payments: [{ mode: 'cash', amount: '20000' }] }));
+    const v = data(await owner('get', `/invoices/${b.id}`));
+    const bill = v.bill,
+      ringAmt = bill.data.calc.lines[1].amount;
+    expect(v.open).toBe(bill.udhaar);
+    const before = await balance(partyId);
+    // refund more than paid is refused
+    expect((await owner('post', `/invoices/${b.id}/return`, { reason: 'x', lines: [1], payments: [{ mode: 'cash', amount: '30000' }] })).status).toBe(400);
+    const cn1 = data(await owner('post', `/invoices/${b.id}/return`, { reason: 'size chhota', lines: [1], payments: [{ mode: 'cash', amount: '5000' }] }));
+    const n1 = data(await owner('get', `/credit-notes/${cn1.id}`)).creditNote;
+    expect(n1.taxable).toBe(ringAmt);
+    expect(n1.total).toBe(Math.round((ringAmt + n1.cgst + n1.sgst) / 100) * 100);
+    expect(n1.data.lines).toEqual([1]);
+    const v2 = data(await owner('get', `/invoices/${b.id}`));
+    expect(v2.bill.status).toBe('active');
+    expect(v2.bill.returned_lines).toEqual([1]);
+    expect(v2.creditNotes).toHaveLength(1);
+    expect(v2.open).toBe(bill.udhaar - (n1.total - 500000)); // kept credit lowers this bill's udhaar
+    expect(v2.refundable).toBe(2000000 - 500000);
+    expect(await balance(partyId)).toBe(before - (n1.total - 500000));
+    expect(data(await staff('get', '/stock/huid/ZX12CV')).status).toBe('in');
+    // bill with a credit note cannot be edited or cancelled; same line twice is refused
+    expect((await owner('put', `/invoices/${b.id}`, { lines: [haar], customer: ram })).status).toBe(400);
+    expect((await owner('post', `/invoices/${b.id}/cancel`, { reason: 'x' })).status).toBe(400);
+    expect((await owner('post', `/invoices/${b.id}/return`, { reason: 'x', lines: [1] })).status).toBe(400);
+    const cn2 = data(await owner('post', `/invoices/${b.id}/return`, { reason: 'poora wapas' }));
+    const n2 = data(await owner('get', `/credit-notes/${cn2.id}`)).creditNote;
+    expect(n1.total + n2.total).toBe(bill.total);
+    expect(n1.cgst + n2.cgst).toBe(bill.cgst);
+    const v3 = data(await owner('get', `/invoices/${b.id}`));
+    expect(v3.bill.status).toBe('returned');
+    expect(v3.open).toBe(0);
+    expect(await balance(partyId)).toBe(before - bill.udhaar - 1500000); // whole bill reversed; ₹15,000 cash kept as credit
+  });
   test('269ST: ₹2 lakh cash from one person in a day is refused', async () => {
     const r = await staff('post', '/invoices', {
       lines: [{ ...haar, gross: '20.000' }],
@@ -123,6 +160,28 @@ describe('quotation, purchase, advance, stock', () => {
     expect(data(await owner('get', `/invoices/${inv.id}`)).bill.from_quotation).toBe(q.id);
     list = await owner('get', '/invoices?kind=quotation');
     expect(list.body.data[0].quote_state).toBe('accepted');
+  });
+  test('rejected or expired quotation converts only with owner override', async () => {
+    const q = data(await staff('post', '/invoices', { kind: 'quotation', lines: [haar], customer: ram }));
+    data(await staff('post', `/invoices/${q.id}/quote-status`, { status: 'rejected' }));
+    const r = await staff('post', `/invoices/${q.id}/convert`, { override: true });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('quote_closed');
+    const inv = data(await owner('post', `/invoices/${q.id}/convert`, { override: true, payments: [{ mode: 'upi', amount: '109747' }] }));
+    expect(inv.number).toMatch(/^GLGS|\//);
+  });
+  test('bill keeps the shop details it was made with; register filters', async () => {
+    const bill = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));
+    const old = data(await owner('get', '/settings'));
+    data(await owner('put', '/settings', { shop: { ...old.shop, name: 'Naya Naam' } }));
+    expect(data(await owner('get', '/settings')).shop.name).toBe('Naya Naam');
+    expect(data(await owner('get', `/invoices/${bill.id}`)).settings.shop.name).toBe(old.shop.name);
+    data(await owner('put', '/settings', { shop: old.shop }));
+    const byMode = data(await owner('get', '/invoices?mode=card'));
+    expect(byMode.map(b => b.id)).toContain(bill.id);
+    expect(data(await owner('get', '/invoices?metal=silver')).map(b => b.id)).not.toContain(bill.id);
+    const b = data(await owner('get', `/invoices/${bill.id}`)).bill;
+    expect(data(await owner('get', `/invoices?q=${b.total / 100}`)).map(x => x.id)).toContain(bill.id);
   });
   test('old gold purchase voucher', async () => {
     const pv = data(
@@ -168,6 +227,11 @@ describe('quotation, purchase, advance, stock', () => {
     expect(mv.map(m => m.kind).reverse()).toEqual(['add', 'sold', 'bill_cancel']);
     data(await staff('post', `/stock/${s.id}/approval`, { name: 'Gita', mobile: '9876500002' }));
     data(await staff('post', `/stock/${s.id}/back`));
+    const body = { metal: 'gold', purity: '22K', item: 'Ring', gross: '3.100', huid: 'AB12CD' };
+    expect((await owner('put', `/stock/${s.id}`, body)).status).toBe(400); // reason needed
+    data(await owner('put', `/stock/${s.id}`, { ...body, reason: 'wajan galat tha' }));
+    const au = data(await owner('get', '/audit?action=stock_edit'));
+    expect(au[0].detail.before.gross_mg).toBe(3000);
     const lb = data(await staff('get', `/stock/labels?ids=${s.id}`));
     expect(lb.rows[0].qr).toMatch(/^data:image/);
   });

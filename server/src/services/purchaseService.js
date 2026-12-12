@@ -4,7 +4,7 @@ import { oldLine, toPaise, fyLabel, inWords } from '../utils/calc.js';
 import { bad, notFoundErr, MOBILE, MODES_IN, like, str } from '../utils/http.js';
 import { todayIST } from '../utils/dates.js';
 import { withTx } from '../utils/tx.js';
-import { getSettings } from './settingsService.js';
+import { getSettings, snapshotOf, withSnapshot } from './settingsService.js';
 import { rateMap } from './rateService.js';
 import { nextNumber } from './counterService.js';
 import { audit } from './auditService.js';
@@ -87,7 +87,7 @@ export async function createPurchase(user, body) {
           mobile: seller.mobile,
           id_last4: seller.id_last4,
           test_method: seller.test_method,
-          data: { lines, payments: pays, address: seller.address },
+          data: { lines, payments: pays, address: seller.address, snapshot: snapshotOf(settings) },
           total,
           user_id: user.id,
         },
@@ -115,7 +115,7 @@ export async function editPurchase(user, id, body) {
       mobile: seller.mobile,
       id_last4: seller.id_last4,
       test_method: seller.test_method,
-      data: { lines, payments: pays, address: seller.address },
+      data: { lines, payments: pays, address: seller.address, snapshot: pv.data?.snapshot || snapshotOf(settings) },
       total,
       edited_at: new Date(),
       edited_by: user.id,
@@ -190,5 +190,5 @@ export async function listPurchases({ from, to, q, page = 1, limit = 50 }) {
 export async function getPurchase(id) {
   const p = await Purchase.findById(id).lean();
   if (!p) throw notFoundErr('Voucher');
-  return { purchase: { ...p, id: String(p._id) }, settings: await getSettings(), words: inWords(p.total) };
+  return { purchase: { ...p, id: String(p._id) }, settings: withSnapshot(await getSettings(), p.data?.snapshot), words: inWords(p.total) };
 }

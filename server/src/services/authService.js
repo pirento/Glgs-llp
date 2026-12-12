@@ -10,6 +10,8 @@ import { bad } from '../utils/http.js';
 import { newSecret, checkTotp, otpauthUrl } from '../utils/totp.js';
 import { getSettings } from './settingsService.js';
 import { audit } from './auditService.js';
+import { mailOn, sendMail } from '../utils/mail.js';
+import { logger } from '../utils/logger.js';
 
 const key = new TextEncoder().encode(env.jwtSecret);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -197,6 +199,42 @@ export async function changePassword(userId, { current, password }, meta) {
   await u.save();
   await RefreshSession.updateMany({ user_id: u._id, revoked_at: null }, { revoked_at: new Date() });
   await audit({ id: u._id, name: u.name }, 'password_change', 'user', u._id, {}, undefined, meta?.ip);
+}
+
+// Forgot password: email a one-time link (30 min). Same answer whether the email exists or not.
+export async function forgotPassword({ email }, meta) {
+  if (!mailOn()) throw bad('Email se password reset chalu nahi hai. Owner se password reset karwao.', 400, 'mail_off');
+  const u = await User.findOne({
+    email: String(email || '')
+      .trim()
+      .toLowerCase(),
+    active: true,
+  });
+  if (!u) return;
+  const token = crypto.randomBytes(32).toString('base64url');
+  await User.updateOne({ _id: u._id }, { reset_token_hash: sha(token), reset_expires: new Date(Date.now() + 30 * 60e3) });
+  const link = `${env.appUrl || 'http://localhost:5173'}/reset-password?token=${token}`;
+  // not awaited: the answer takes the same time whether the account exists; a failed send is logged
+  sendMail({
+    to: u.email,
+    subject: 'GLGS: password badlo',
+    text: `Namaste ${u.name || ''},\n\nNaya password rakhne ke liye ye link kholo (30 minute tak chalega, ek hi baar):\n${link}\n\nAgar ye aapne nahi maanga, to is email ko chhod do: aapka password nahi badlega.`,
+  }).catch(e => logger.error('reset mail failed', { err: e.message }));
+  await audit({ id: u._id, name: u.name }, 'password_reset_mail', 'user', u._id, {}, undefined, meta?.ip);
+}
+
+// The link from that email: new password; every login of this user ends. 2FA (if on) is still asked at login.
+export async function resetPassword({ token, password }, meta) {
+  const u = await User.findOne({ reset_token_hash: sha(String(token || '')), reset_expires: { $gt: new Date() } }).select('+password_hash');
+  if (!token || !u) throw bad('Link galat hai ya purana ho gaya. Dobara "password bhool gaye" karo.', 400, 'bad_token');
+  checkPassword(password, u);
+  u.password_hash = await hashPassword(password);
+  Object.assign(u, { reset_token_hash: '', reset_expires: undefined, must_change_password: false, password_changed_at: new Date(), failed_attempts: 0 });
+  u.locked_until = undefined;
+  u.token_version = (u.token_version || 0) + 1;
+  await u.save();
+  await RefreshSession.updateMany({ user_id: u._id, revoked_at: null }, { revoked_at: new Date() });
+  await audit({ id: u._id, name: u.name }, 'password_reset', 'user', u._id, { by: 'email' }, undefined, meta?.ip);
 }
 
 // 2FA setup: a new secret (not active until a correct code is typed).

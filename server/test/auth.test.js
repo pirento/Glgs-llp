@@ -4,6 +4,7 @@ import { freshDb, loginAs, PASS, data } from './helpers.js';
 import { totp } from '../src/utils/totp.js';
 import { User } from '../src/models/index.js';
 import { clearSettingsCache } from '../src/services/settingsService.js';
+import { sent } from '../src/utils/mail.js';
 
 let app;
 beforeAll(async () => {
@@ -110,5 +111,26 @@ describe('first setup, login, 2FA, refresh rotation, lockout, users', () => {
     // last owner cannot be switched off
     const me = data(await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${tok}`)).user;
     expect((await request(app).patch(`/api/v1/users/${me.id}`).set('Authorization', `Bearer ${tok}`).send({ active: false })).status).toBe(400);
+  });
+
+  test('forgot password: emailed one-time link sets a new password, ends old logins', async () => {
+    expect(data(await request(app).get('/api/v1/auth/status')).email_reset).toBe(true);
+    const old = await loginAs(app, 'ram@shop.in', 'Ram-new-password-1');
+    // unknown email: same answer, no mail
+    const n = sent.length;
+    expect((await request(app).post('/api/v1/auth/password/forgot').send({ email: 'nobody@shop.in' })).status).toBe(200);
+    expect(sent.length).toBe(n);
+    expect((await request(app).post('/api/v1/auth/password/forgot').send({ email: 'RAM@shop.in' })).status).toBe(200);
+    const mail = sent.at(-1);
+    expect(mail.to).toBe('ram@shop.in');
+    const token = mail.text.match(/token=([\w-]+)/)[1];
+    const reset = (password, t = token) => request(app).post('/api/v1/auth/password/reset').send({ token: t, password });
+    expect((await reset('short')).status).toBe(400);
+    expect((await reset('Ram-reset-password-2', 'wrong')).body.error.code).toBe('bad_token');
+    expect((await reset('Ram-reset-password-2')).status).toBe(200);
+    expect((await reset('Ram-reset-password-3')).status).toBe(400); // used once only
+    expect((await old('get', '/auth/me')).status).toBe(401);
+    const fresh = await loginAs(app, 'ram@shop.in', 'Ram-reset-password-2');
+    expect((await fresh('get', '/dashboard')).status).toBe(200);
   });
 });

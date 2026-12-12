@@ -23,6 +23,7 @@ const s = new Schema(
     udhaar: int(),
     due_date: { type: String, default: null },
     status: { type: String, enum: ['active', 'cancelled', 'converted', 'returned'], default: 'active' },
+    returned_lines: { type: [Number], default: [] }, // indexes of data.calc.lines already taken back (credit notes)
     // quotation follow-up: open -> accepted (converted) / rejected / expired (shown when valid days are over)
     quote_status: { type: String, enum: ['open', 'accepted', 'rejected'], default: 'open' },
     cancel_reason: { type: String, default: '' },

@@ -26,16 +26,18 @@ cp server/.env.example server/.env            # then fill it in — never commit
 
 Fill `server/.env` (see `.env.example` for every key):
 
-| Key                 | Value                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`          | `production`                                                                                            |
-| `MONGODB_URI`       | Atlas connection string (`mongodb+srv://…/glgs`) or `mongodb://127.0.0.1:27017/glgs?replicaSet=rs0`     |
-| `JWT_SECRET`        | 32+ random characters: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
-| `SETUP_KEY`         | a one-time secret; the first owner account cannot be made without it in production                      |
-| `APP_URL`           | `https://glgsjewellers.com`                                                                             |
-| `BACKUP_DIR`        | `backups` (or `off` if the host backs up)                                                               |
-| `BACKUP_S3_*`       | Cloudflare R2 / Backblaze bucket for an off-site copy of every backup (recommended)                     |
-| `ANTHROPIC_API_KEY` | optional, turns on AI munim                                                                             |
+| Key                 | Value                                                                                                                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`          | `production`                                                                                                                                                                                             |
+| `MONGODB_URI`       | Atlas connection string (`mongodb+srv://…/glgs`) or `mongodb://127.0.0.1:27017/glgs?replicaSet=rs0`                                                                                                      |
+| `JWT_SECRET`        | 32+ random characters: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`                                                                                                  |
+| `SETUP_KEY`         | a one-time secret; the first owner account cannot be made without it in production                                                                                                                       |
+| `APP_URL`           | `https://glgsjewellers.com`                                                                                                                                                                              |
+| `SMTP_URL`          | optional, turns on "Password bhool gaye?" email. Gmail: `smtps://EMAIL:APP_PASSWORD@smtp.gmail.com:465` (`@` in the email written as `%40`; app password from Google account → Security → App passwords) |
+| `MAIL_FROM`         | `GLGS Jewellers <glgs.jewellers.llp@gmail.com>`                                                                                                                                                          |
+| `BACKUP_DIR`        | `backups` (or `off` if the host backs up)                                                                                                                                                                |
+| `BACKUP_S3_*`       | Cloudflare R2 / Backblaze bucket for an off-site copy of every backup (recommended)                                                                                                                      |
+| `ANTHROPIC_API_KEY` | optional, turns on AI munim                                                                                                                                                                              |
 
 The server refuses to start in production without `MONGODB_URI` and a strong `JWT_SECRET`.
 

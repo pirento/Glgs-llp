@@ -1,4 +1,11 @@
 // All settings come from environment variables (never from the repo). Production refuses to start without the secrets.
+// server/.env (if there) fills what the shell has not set; tests never read it.
+if (!process.env.VITEST)
+  try {
+    process.loadEnvFile(new URL('../../.env', import.meta.url));
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
 const e = process.env;
 const list = v =>
   String(v || '')
@@ -18,7 +25,9 @@ export const env = {
   refreshMaxHours: Number(e.REFRESH_MAX_HOURS || 12),
   adminEmail: (e.ADMIN_EMAIL || 'glgs.jewellers.llp@gmail.com').toLowerCase(),
   setupKey: e.SETUP_KEY || '',
-  appUrl: e.APP_URL || '',
+  appUrl: (e.APP_URL || '').replace(/\/+$/, ''),
+  smtpUrl: e.SMTP_URL || '',
+  mailFrom: e.MAIL_FROM || '',
   corsOrigins: list(e.CORS_ORIGINS),
   backupDir: e.BACKUP_DIR || 'backups',
   backupKeepDays: Number(e.BACKUP_KEEP_DAYS || 30),

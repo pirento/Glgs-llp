@@ -33,10 +33,12 @@ export async function sellHuids(session, invoice, huids, user) {
   );
 }
 // The bill was edited, cancelled, returned or deleted: its pieces are back in the shop.
-export async function releaseInvoiceStock(session, invoice, user, kind = 'back') {
-  const items = await Stock.find({ invoice_id: invoice._id }, '_id').session(session).lean();
+// huids: only those pieces (part return).
+export async function releaseInvoiceStock(session, invoice, user, kind = 'back', huids) {
+  const f = { invoice_id: invoice._id, ...(huids ? { huid: { $in: huids } } : {}) };
+  const items = await Stock.find(f, '_id').session(session).lean();
   if (!items.length) return;
-  await Stock.updateMany({ invoice_id: invoice._id }, { status: 'in', invoice_id: null }, { session });
+  await Stock.updateMany({ _id: { $in: items.map(i => i._id) } }, { status: 'in', invoice_id: null }, { session });
   await move(
     session,
     items.map(i => i._id),
@@ -105,11 +107,13 @@ export async function addStock(user, b) {
   return { id: String(s._id) };
 }
 export async function editStock(user, id, b) {
+  const reason = str(b.reason);
+  if (!reason) throw bad('Badlav ka kaaran likho');
   const x = await checkStock(b, id);
-  const u = await Stock.updateOne({ _id: id, status: { $in: ['in', 'approval'] } }, x);
-  if (!u.matchedCount) throw bad('Sirf dukaan mein rakha ya approval wala saamaan badal sakte hain');
-  await move(null, [id], 'edit', user, '', `${x.item} ${(x.gross_mg / 1000).toFixed(3)} g`);
-  await audit(user, 'stock_edit', 'stock', id, x);
+  const before = await Stock.findOneAndUpdate({ _id: id, status: { $in: ['in', 'approval'] } }, x).lean();
+  if (!before) throw bad('Sirf dukaan mein rakha ya approval wala saamaan badal sakte hain');
+  await move(null, [id], 'edit', user, '', `${reason}: ${x.item} ${(before.gross_mg / 1000).toFixed(3)} → ${(x.gross_mg / 1000).toFixed(3)} g`);
+  await audit(user, 'stock_edit', 'stock', id, { reason, before: Object.fromEntries(Object.keys(x).map(k => [k, before[k]])), after: x });
 }
 export async function deleteStock(user, id) {
   const it = await Stock.findById(id).lean();

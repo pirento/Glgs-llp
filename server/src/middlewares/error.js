@@ -15,10 +15,13 @@ export function errorHandler(err, req, res, next) {
   else if (err.name === 'CastError') ((status = 400), (message = 'ID galat hai'));
   else if (err.code === 11000) ((status = 409), (message = 'Ye pehle se maujood hai'), (code = 'duplicate'));
   if (status >= 500) {
-    logger.error('request failed', { path: req.originalUrl, err: err.stack || String(err) });
+    logger.error('request failed', { request_id: req.id, path: req.originalUrl, err: err.stack || String(err) });
     message = 'Server mein dikkat aayi. Dobara try karo.';
     code = undefined;
     details = undefined;
   }
-  res.status(status).json({ success: false, error: { message, ...(typeof code === 'string' ? { code } : {}), ...(details ? { details } : {}) } });
+  res.status(status).json({
+    success: false,
+    error: { message, ...(req.id ? { request_id: req.id } : {}), ...(typeof code === 'string' ? { code } : {}), ...(details ? { details } : {}) },
+  });
 }

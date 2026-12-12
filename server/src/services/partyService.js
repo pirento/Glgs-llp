@@ -58,15 +58,16 @@ export async function openBills(partyId, session) {
   );
   return bills.map(b => ({ ...b, id: String(b._id), open_amount: b.udhaar - (paid.get(String(b._id)) || 0) })).filter(b => b.open_amount > 0);
 }
-// Khata payments made later against each bill (ref_type payment).
-export async function laterPaidMap(ids, session) {
+// What lowered each bill's udhaar after it was made: khata payments against it, plus (unless onlyPayments)
+// the part of a sales return kept in the khata (credit note minus money given back).
+export async function laterPaidMap(ids, session, onlyPayments = false) {
   const rows = await LedgerEntry.aggregate([
-    { $match: { invoice_id: { $in: ids }, ref_type: 'payment' } },
-    { $group: { _id: '$invoice_id', s: { $sum: '$credit' } } },
+    { $match: { invoice_id: { $in: ids }, ref_type: { $in: onlyPayments ? ['payment'] : ['payment', 'return'] } } },
+    { $group: { _id: '$invoice_id', s: { $sum: { $subtract: ['$credit', '$debit'] } } } },
   ]).session(session || null);
   return new Map(rows.map(r => [String(r._id), r.s]));
 }
-export const laterPaid = async (id, session) => (await laterPaidMap([oid(id)], session)).get(String(id)) || 0;
+export const laterPaid = async (id, session, onlyPayments) => (await laterPaidMap([oid(id)], session, onlyPayments)).get(String(id)) || 0;
 
 // Cash received today from one person (by party, or by the mobile printed on a bill without party). Section 269ST.
 export async function cashToday(session, partyId, mobile, date) {

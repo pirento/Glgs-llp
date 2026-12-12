@@ -343,6 +343,12 @@ export default function Stock() {
                 <label htmlFor="stn">Note</label>
                 <input id="stn" name="note" defaultValue={ed.note} />
               </div>
+              {editing && (
+                <div>
+                  <label htmlFor="str">Badlav ka kaaran (zaroori)</label>
+                  <input id="str" name="reason" required placeholder="Galat wajan likha tha…" />
+                </div>
+              )}
             </div>
             <p className={msg.includes('ho gaya') || msg.includes('jud gaya') ? 'msg-ok' : 'err'}>{msg}</p>
             <button className="btn primary">{editing ? 'Badlav save karo' : 'Stock mein jodo'}</button>{' '}

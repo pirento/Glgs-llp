@@ -52,6 +52,6 @@ export function impTemplate(req, res) {
   res.setHeader('Content-Disposition', `attachment; filename="${req.params.kind}-template.csv"`);
   res.send('﻿' + imp.importTemplate(req.params.kind));
 }
-export const impRun = async (req, res) => ok(res, await imp.importRows(req.params.kind, req.body.csv, !!req.body.commit, req.user));
+export const impRun = async (req, res) => ok(res, await imp.importRows(req.params.kind, req.body.csv, !!req.body.commit, req.user, req.body.file_name));
 export const impBatches = async (req, res) => ok(res, await imp.listBatches());
 export const impUndo = async (req, res) => done(res, await imp.undoBatch(req.user, req.params.id));

@@ -167,7 +167,7 @@ function checkGirvi(c, today) {
   return { e, v: { oldNo, name, mobile, address, date: d, item, metal, gross: g, net: n, principal: p, rate: r, paid: pd, status: st, note } };
 }
 
-export async function importRows(kind, csv, commit, user) {
+export async function importRows(kind, csv, commit, user, fileName = '') {
   if (!TEMPLATES[kind]) throw bad('Import type galat', 404);
   const rows = parseCsv(String(csv || ''));
   if (rows.length && /naam|number/i.test(rows[0].join(' '))) rows.shift(); // header
@@ -207,7 +207,7 @@ export async function importRows(kind, csv, commit, user) {
 
   const dueDays = Number((await getSettings()).udhaar.due_days) || 30;
   const batch = await withTx(async session => {
-    const [b] = await ImportBatch.create([{ kind, rows_count: good.length, user_id: user.id }], { session });
+    const [b] = await ImportBatch.create([{ kind, rows_count: good.length, file_name: String(fileName || '').slice(0, 120), user_id: user.id }], { session });
     for (const { v } of good) {
       if (kind === 'udhaar') {
         const pid = await upsertParty(v, session);

@@ -5,6 +5,8 @@ MongoDB must be a **replica set** (transactions). The old MySQL app keeps runnin
 
 ## 1. Choose hosting
 
+**Decided (2026-12): database = MongoDB Atlas.** Only the Node host is still open.
+
 | Option                                        | Good for            | Notes                                                                                              |
 | --------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
 | **MongoDB Atlas + a Node host** (recommended) | least upkeep        | Atlas M0/M10 is a replica set with backups. Node host: any VPS, Render, Railway, Hostinger **VPS** |
@@ -62,6 +64,8 @@ Then `certbot --nginx -d glgsjewellers.com` (Caddy does HTTPS by itself).
 Open the site → "Pehli baar: owner account banao" → name, email, password (12+), `SETUP_KEY` → set up the authenticator (2FA) → **write down the backup codes**. Then Users → add staff / CA with a temporary password.
 
 ## 5. Move the old data (cutover day)
+
+**Not needed now** — the shop starts fresh on the new app (owner decision 2026-12). Keep these steps only in case old MySQL data is ever wanted.
 
 1. Tell staff not to use the old app; take a MySQL dump (`mysqldump glgs > glgs-before-cutover.sql`) and keep it safe.
 2. With an **empty** MongoDB (no owner setup yet, or only the owner account):

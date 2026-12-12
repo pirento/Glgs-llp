@@ -10,6 +10,7 @@ Statuses: NOT_STARTED · IN_PROGRESS · BLOCKED · REVIEW · DONE
 | 2026-12 | **Kept from the old app (blueprint said remove — owner said no):** separate owner / staff / CA logins; Users screen; delete of bills and payments (type DELETE, audit copy kept); editing a bill after its date (`bill.edit_days` = 0 means any day; owner can set a limit); staff-wise report.                                                                                |
 | 2026-12 | **Added from the blueprint:** dashboard date range + drill-down, one payment split across bills with reference (UTR/cheque), quotation status (open/accepted/rejected), rate note + reason for a >10 % jump, party notes/archive, stock movement history + camera QR, audit filters, idempotency keys, maintenance mode, backup alerts, password recovery (owner reset + CLI). |
 | 2026-12 | Money in paise, weight in mg, purity in basis points, dates as IST `YYYY-MM-DD` — same as the old app, so calculations match to the paisa.                                                                                                                                                                                                                                     |
+| 2026-12 | Database: **MongoDB Atlas**. No old data to move — the shop starts fresh on the new app (`migrate-mysql` stays only in case it is ever needed). Node hosting: still to decide. Branch merged to `main` via PR.                                                                                                                                                                 |
 
 ## Phases
 
@@ -41,6 +42,4 @@ Statuses: NOT_STARTED · IN_PROGRESS · BLOCKED · REVIEW · DONE
 
 ## Open questions for the owner
 
-- Hosting: MongoDB Atlas (free/shared tier) + a Node host, or one VPS with Docker. Hostinger shared hosting cannot run MongoDB.
-- Move old MySQL data into Mongo at cutover? Script is ready (`npm run migrate-mysql`); needs the old database's address for a dry run.
-- Branch `ccr-0a7a2573-gghbp8` older commits (Clerk login fix, R2/B2 backup, CSP, CI) — merge to main?
+- Node hosting for the app (Atlas is the database): a VPS (Hostinger VPS etc.), Render or Railway. Hostinger shared hosting cannot run it.

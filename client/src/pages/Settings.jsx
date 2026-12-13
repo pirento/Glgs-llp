@@ -9,7 +9,8 @@ const YN = [
   [true, 'Haan'],
   [false, 'Nahi'],
 ];
-// [label, type]: 'text' (default), 'area' (multi-line), 'money' (₹ → paise), 'pct' (% → basis points), or a list of [value, label].
+// [label, type]: 'text' (default), 'area' (multi-line), 'money' (₹ → paise), 'pct' (% → basis points), 'img' (signature
+// photo), or a list of [value, label].
 const FIELDS = {
   shop: [
     'Dukaan (bill ke upar)',
@@ -25,6 +26,7 @@ const FIELDS = {
       state_name: 'State',
       state_code: 'State code (jaise 09 UP)',
       logo: 'Logo (/logo.svg ya URL)',
+      signature: ['Signature (safed kagaz par sign ki photo)', 'img'],
     },
   ],
   bank: ['Bank (bill ke neeche)', { account_name: 'Account ka naam', bank: 'Bank', account_no: 'Account number', ifsc: 'IFSC', branch: 'Branch' }],
@@ -63,6 +65,7 @@ const FIELDS = {
       receipt_prefix: 'Jama receipt series',
       quotation_valid_days: 'Quotation kitne din valid',
       edit_days: 'Bill kitne din tak badal sakte ho (0 = kabhi bhi)',
+      stamp: ['Sign ke saath gol mohar (stamp)', YN],
       declaration: ['Declaration (bill par)', 'area'],
       terms: ['Terms and conditions (har line ek point)', 'area'],
       assurance: ['Hamara bharosa / assurance (bill ke neeche ek line; khaali chhodo to nahi chhapega)', 'area'],
@@ -132,6 +135,79 @@ const FIELDS = {
     },
   ],
 };
+// A photo of a signature on white paper → dark ink on a transparent background, cropped to the ink, at most
+// 600 × 240, as a PNG data URL (what the server accepts for shop.signature).
+async function toSignature(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / img.width);
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k);
+  c.height = Math.round(img.height * k);
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height),
+    p = d.data;
+  let x0 = c.width,
+    y0 = c.height,
+    x1 = -1,
+    y1 = -1;
+  for (let i = 0; i < p.length; i += 4) {
+    const lum = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
+    // paper (light) goes clear, ink (dark) stays; in between fades so the edges stay smooth
+    p[i + 3] = Math.round(p[i + 3] * Math.min(1, Math.max(0, (190 - lum) / 70)));
+    if (p[i + 3] > 60) {
+      const x = (i / 4) % c.width,
+        y = Math.floor(i / 4 / c.width);
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+  }
+  if (x1 < 0) throw new Error('Photo mein sign nahi mila: safed kagaz par gaadhe pen se sign karke photo lo');
+  g.putImageData(d, 0, 0);
+  const w = x1 - x0 + 9,
+    h = y1 - y0 + 9,
+    f = Math.min(1, 600 / w, 240 / h);
+  const out = document.createElement('canvas');
+  out.width = Math.round(w * f);
+  out.height = Math.round(h * f);
+  out.getContext('2d').drawImage(c, x0 - 4, y0 - 4, w, h, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
+}
+
+// Picture setting: preview, choose a photo, remove. The value travels in a hidden input like the other fields.
+function ImgField({ id, name, value }) {
+  const [v, setV] = useState(value || '');
+  const [err, setErr] = useState('');
+  return (
+    <>
+      <input type="hidden" name={name} value={v} />
+      {v && <img className="sign-preview" src={v} alt="Abhi ka signature" />}
+      <input
+        id={id}
+        type="file"
+        accept="image/*"
+        onChange={async e => {
+          setErr('');
+          try {
+            if (e.target.files[0]) setV(await toSignature(e.target.files[0]));
+          } catch (x) {
+            setErr(x.message);
+          }
+          e.target.value = '';
+        }}
+      />
+      {v && (
+        <button type="button" className="btn small" onClick={() => setV('')}>
+          Signature hatao
+        </button>
+      )}
+      {err && <p className="err">{err}</p>}
+    </>
+  );
+}
+
 const typeOf = def => (Array.isArray(def) ? def[1] : 'text');
 const labelOf = def => (Array.isArray(def) ? def[0] : def);
 
@@ -186,6 +262,8 @@ export default function Settings() {
                       <input id={id} name={name} inputMode="decimal" defaultValue={String(Number(v) / 100)} />
                     ) : type === 'area' ? (
                       <textarea id={id} name={name} rows={f === 'address' ? 2 : /whatsapp|reminder/.test(f) ? 12 : 5} defaultValue={v} />
+                    ) : type === 'img' ? (
+                      <ImgField id={id} name={name} value={v} />
                     ) : Array.isArray(type) ? (
                       <select id={id} name={name} defaultValue={String(v)}>
                         {type.map(([o, l]) => (

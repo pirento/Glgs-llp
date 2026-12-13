@@ -179,6 +179,18 @@ describe('quotation, purchase, advance, stock', () => {
     const inv = data(await owner('post', `/invoices/${q.id}/convert`, { override: true, payments: [{ mode: 'upi', amount: '109747' }] }));
     expect(inv.number).toMatch(/^GLGS|\//);
   });
+  test('signature: only a PNG picture is saved; an older bill prints the current signature', async () => {
+    expect((await owner('put', '/settings', { shop: { signature: 'javascript:alert(1)' } })).status).toBe(400);
+    expect((await owner('put', '/settings', { shop: { signature: 'data:image/svg+xml;base64,PHN2Zz4=' } })).status).toBe(400);
+    const bill = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    data(await owner('put', '/settings', { shop: { signature: png } }));
+    clearSettingsCache();
+    const s = data(await owner('get', `/invoices/${bill.id}`)).settings;
+    expect(s.shop.signature).toBe(png);
+    expect(s.bill.stamp).toBe(true);
+    data(await owner('put', '/settings', { shop: { signature: '' } }));
+  });
   test('bill keeps the shop details it was made with; register filters', async () => {
     const bill = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));
     const old = data(await owner('get', '/settings'));

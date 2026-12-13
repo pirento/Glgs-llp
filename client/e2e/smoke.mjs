@@ -228,6 +228,32 @@ await step('settings save', async () => {
   await click('Settings save karo');
   await page.waitForSelector('.savebar .msg-ok');
 });
+await step('signature upload in Settings; old bill shows signature and stamp', async () => {
+  // a pen stroke on white paper, drawn in the page, stands in for a photo of a signature
+  const png = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 300;
+    c.height = 100;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 300, 100);
+    g.strokeStyle = '#123';
+    g.lineWidth = 6;
+    g.beginPath();
+    g.moveTo(20, 70);
+    g.bezierCurveTo(80, 0, 160, 120, 280, 30);
+    g.stroke();
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.goto(B + '/settings');
+  await page.setInputFiles('#s-shop-signature', { name: 'sign.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await page.waitForSelector('img.sign-preview');
+  await click('Settings save karo');
+  await page.waitForSelector('.savebar .msg-ok');
+  await page.goto(billUrl);
+  await page.waitForSelector('.signbox img.sign');
+  await page.waitForSelector('.signbox svg.seal');
+});
 await step('user create', async () => {
   await page.goto(B + '/users');
   await page.fill('#ue', 'staff1@example.com');

@@ -1,0 +1,10 @@
+# GLGS JEWELLERS LLP
+
+> Private billing and accounts software of GLGS JEWELLERS LLP, a gold and silver jeweller. Sign-in is for the shop's own owner, staff and CA only; nothing behind the login is public.
+
+## Pages
+
+- [Home](https://pirento-blank.online/index.md): what the software does
+- [About](https://pirento-blank.online/about.html): who runs this site
+- [Contact](https://pirento-blank.online/contact.html): email glgs.jewellers.llp@gmail.com
+- [Terms of use](https://pirento-blank.online/terms.html): who may use the site

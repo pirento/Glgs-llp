@@ -68,11 +68,11 @@ Checked every blueprint section against the app (`docs/PRODUCT_DEVELOPMENT_BLUEP
 
 ## Deploy notes (Hostinger Business hosting)
 
-- Live test site: `full-lightcoral-opossum-36.hostingersite.com` (Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.
+- Live site: `https://pirento-blank.online` (was the temporary `full-lightcoral-opossum-36.hostingersite.com`; Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.
 - Hostinger's loader `require()`s the entry file, so `server/src/server.js` must have no top-level `await` (it failed with `ERR_REQUIRE_ASYNC_MODULE`). Startup now runs in `connectDb().then(...)`.
 - The app reads only `MONGODB_URI` (user and password inside it, database `/glgs`); separate `MONGODB_USERNAME` / `MONGODB_PASSWORD` are not used. Production also needs `JWT_SECRET` (32+ chars) and `SETUP_KEY`.
 
 ## Open questions for the owner
 
 - Installable PWA, printer + scanner models (see blueprint map).
-- Custom domain for the live site (now on a free temporary Hostinger address).
+- Set `APP_URL=https://pirento-blank.online` in hPanel before turning on password-reset email (`SMTP_URL`).

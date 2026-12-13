@@ -11,6 +11,7 @@ Statuses: NOT_STARTED · IN_PROGRESS · BLOCKED · REVIEW · DONE
 | 2026-12 | **Added from the blueprint:** dashboard date range + drill-down, one payment split across bills with reference (UTR/cheque), quotation status (open/accepted/rejected), rate note + reason for a >10 % jump, party notes/archive, stock movement history + camera QR, audit filters, idempotency keys, maintenance mode, backup alerts, password recovery (owner reset + CLI). |
 | 2026-12 | Money in paise, weight in mg, purity in basis points, dates as IST `YYYY-MM-DD` — same as the old app, so calculations match to the paisa.                                                                                                                                                                                                                                     |
 | 2026-12 | Database: **MongoDB Atlas**. No old data to move — the shop starts fresh on the new app (`migrate-mysql` stays only in case it is ever needed). Node hosting: still to decide. Branch merged to `main` via PR.                                                                                                                                                                 |
+| 2026-12 | Live on the new app (pirento-blank.online). **Old MySQL app removed** from the repo (`services/`, `shared/`, its tests, Docker files, root dependencies); git history (commit e8ffd2f and older) still has it. `migrate-mysql` kept (see above).                                                                                                                               |
 
 ## Phases
 
@@ -95,6 +96,13 @@ Done:
 - **Gaon:** the udhaar and girvi lists now carry the grahak's gaon (`village`) and both pages have a Gaon filter. New girvi form has a Gaon field (saved on the grahak).
 - **Less data per bill:** the shop details a document prints with (shop, bank, GST, terms: ~1.5 KB) were copied into every bill, purchase and credit note. Now they are saved once per version in `shopsnapshots` and the document keeps a 16-character id (`data.snap`); a bill went from about 3 KB to 1.5 KB. Old documents keep their copy and still print with it. AI munim drafts are removed after 90 days.
 - **Checked:** every screen at 360 / 412 / 768 / 1024 / 1280 px wide (also with the forms and the phone menu open): no button or field lies on another, no button text is cut, nothing sticks out of the screen. Phone: all six grahak tabs show (3 per row) instead of half hidden in a sideways strip; "Menu chhota karo" hidden in the phone menu.
+
+## Phase 13 notes (owner: audit log, overlaps, dead code, Dec 2026)
+
+- **Audit log:** the detail is a wrapped "field value" list instead of one long JSON line; a change shows as `old → new`; a long entry (a deleted bill's copy) stays folded under "N cheezein dekho". A Settings save now logs only the fields that changed (`shop.name: { from, to }`), not the whole form; long text such as a logo picture is logged as its length only.
+- **Tags:** a tag next to text or another tag keeps a gap (Users page showed "4:51 pm2FA"). Karigar empty list says where to add one.
+- **Dead code removed:** the old MySQL app (`services/`, `shared/`, root `test/`, `scripts/`, Docker files, old root `.env.example`), an unused validator middleware, zod, and a few unused helpers. Root `package.json` now only builds, starts and formats the new app; CI checks formatting too. `migrate-mysql` stays (owner decision).
+- **Checked:** server tests 51/51, browser e2e 19/19, every screen at 412 and 1280 px (no errors, no sideways scroll), overlap audit at 360–1280 px with tags included: no issues; lint 0 warnings; prettier clean.
 
 ## Deploy notes (Hostinger Business hosting)
 

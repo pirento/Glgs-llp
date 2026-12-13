@@ -1,4 +1,5 @@
 // Owner: who did what, newest first, with filters. Nobody can change or delete this log.
+import { Fragment } from 'react';
 import { useQueryForm } from '../hooks/useQueryForm.js';
 import { api } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
@@ -7,7 +8,40 @@ import Pager from '../components/Pager.jsx';
 import { dt } from '../utils/format.js';
 
 const LIMIT = 100;
-const show = d => (d == null ? '' : typeof d === 'string' ? d : JSON.stringify(d));
+// One value of a log entry in words: "old → new" for a change, plain text for the rest.
+const val = v => {
+  if (v == null || v === '') return '—';
+  if (typeof v !== 'object') return String(v);
+  const k = Object.keys(v);
+  if (k.length === 2 && 'from' in v && 'to' in v) return `${val(v.from)} → ${val(v.to)}`;
+  if (Array.isArray(v)) return v.map(val).join(' · ');
+  return k.map(x => `${x} ${val(v[x])}`).join(', ');
+};
+// The log detail as a key / value list; a long one (a deleted bill's full copy) stays folded until opened.
+function Detail({ d }) {
+  if (d == null || d === '') return null;
+  if (typeof d !== 'object') return String(d);
+  const rows = Object.entries(d);
+  if (!rows.length) return null;
+  const list = (
+    <dl className="kv">
+      {rows.map(([k, v]) => (
+        <Fragment key={k}>
+          <dt>{k}</dt>
+          <dd>{val(v)}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+  return rows.length > 4 ? (
+    <details>
+      <summary>{rows.length} cheezein dekho</summary>
+      {list}
+    </details>
+  ) : (
+    list
+  );
+}
 
 export default function Audit() {
   const { params, page, key, submit, setPage } = useQueryForm();
@@ -68,8 +102,8 @@ export default function Audit() {
               <td>
                 {a.entity} <span className="sub">{a.entity_id}</span>
               </td>
-              <td className="wide-cell" style={{ maxWidth: 420, wordBreak: 'break-word', fontSize: 12 }}>
-                {show(a.detail)}
+              <td className="wide-cell detail">
+                <Detail d={a.detail} />
               </td>
             </tr>
           ))}

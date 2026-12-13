@@ -21,4 +21,3 @@ export async function connectDb(uri = env.mongoUri, tries = 30) {
 }
 
 export const disconnectDb = () => mongoose.disconnect();
-export const dbReady = () => mongoose.connection.readyState === 1;

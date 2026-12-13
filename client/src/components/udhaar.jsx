@@ -2,7 +2,7 @@
 import { api } from '../services/api.js';
 import { WaButton } from './ui.jsx';
 import { useState } from 'react';
-import { M, dmy, fill, daysSince, today, formData } from '../utils/format.js';
+import { M, dmy, fill, today, formData } from '../utils/format.js';
 import { udhaarChanged } from '../hooks/useSettings.js';
 
 // What to do next for a party (server: udhaarNext in calc.js) -> label and colour.
@@ -50,7 +50,6 @@ export function RemindButton({ u, S, canWrite, label = 'WhatsApp', onSent }) {
     </span>
   );
 }
-export const lastSent = u => (u.lastReminder ? `${daysSince(u.lastReminder) ? daysSince(u.lastReminder) + ' din pehle' : 'aaj'} · ${u.reminders} baar` : '—');
 export const vaadaText = u => (u.promise ? `${dmy(u.promise.promise_date)}${u.promise.promise_amount ? ' · ₹' + M(u.promise.promise_amount) : ''}` : '—');
 
 // Udhaar written by hand (old register bill). Without party: name + mobile make / find the grahak. Jama later pays it off like a bill.

@@ -1,7 +1,7 @@
 # Deploying the GLGS MERN app
 
 One Node process serves both the API (`/api/v1`) and the built React app, so there is one domain and no CORS.
-MongoDB must be a **replica set** (transactions). The old MySQL app keeps running until the cutover day.
+MongoDB must be a **replica set** (transactions). The old MySQL app has been removed from the repo (it is in git history before Dec 2026).
 
 ## 1. Choose hosting
 

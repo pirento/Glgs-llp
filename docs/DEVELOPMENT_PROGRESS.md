@@ -14,18 +14,20 @@ Statuses: NOT_STARTED · IN_PROGRESS · BLOCKED · REVIEW · DONE
 
 ## Phases
 
-| #   | Phase                                                                                 | Status | Notes                                      |
-| --- | ------------------------------------------------------------------------------------- | ------ | ------------------------------------------ |
-| 1   | Server scaffold, config, models                                                       | DONE   | `server/`                                  |
-| 2   | Auth: JWT 15 min + rotating refresh cookie, TOTP 2FA, lockout, roles, users           | DONE   | tests: `server/test/auth.test.js`          |
-| 3   | Settings, rates, parties, calc port                                                   | DONE   | `src/utils/calc.js` = old `shared/calc.js` |
-| 4   | Billing: invoice, quotation, purchase voucher, return/credit note, edit/cancel/delete | DONE   |                                            |
-| 5   | Khata: payments + allocation, udhaar, advances, girvi, karigar, stock, import         | DONE   |                                            |
-| 6   | Reports (15), dashboard, search, AI drafts, backup/restore, audit                     | DONE   | 39/39 server tests pass                    |
-| 7   | React client (design system, all screens, print)                                      | DONE   | `client/`; build in CI; smoke test below   |
-| 8   | MySQL → Mongo migration, deploy guide, e2e, CI                                        | DONE   | see Phase 8 notes                          |
-| 9   | Blueprint gap check and fixes                                                         | DONE   | see Phase 9 notes; 46/46 server, e2e 11/11 |
-| 10  | Part return + email password reset                                                    | DONE   | see Phase 10 notes                         |
+| #   | Phase                                                                                 | Status | Notes                                       |
+| --- | ------------------------------------------------------------------------------------- | ------ | ------------------------------------------- |
+| 1   | Server scaffold, config, models                                                       | DONE   | `server/`                                   |
+| 2   | Auth: JWT 15 min + rotating refresh cookie, TOTP 2FA, lockout, roles, users           | DONE   | tests: `server/test/auth.test.js`           |
+| 3   | Settings, rates, parties, calc port                                                   | DONE   | `src/utils/calc.js` = old `shared/calc.js`  |
+| 4   | Billing: invoice, quotation, purchase voucher, return/credit note, edit/cancel/delete | DONE   |                                             |
+| 5   | Khata: payments + allocation, udhaar, advances, girvi, karigar, stock, import         | DONE   |                                             |
+| 6   | Reports (15), dashboard, search, AI drafts, backup/restore, audit                     | DONE   | 39/39 server tests pass                     |
+| 7   | React client (design system, all screens, print)                                      | DONE   | `client/`; build in CI; smoke test below    |
+| 8   | MySQL → Mongo migration, deploy guide, e2e, CI                                        | DONE   | see Phase 8 notes                           |
+| 9   | Blueprint gap check and fixes                                                         | DONE   | see Phase 9 notes; 46/46 server, e2e 11/11  |
+| 10  | Part return + email password reset                                                    | DONE   | see Phase 10 notes                          |
+| 11  | Owner issue list (17 items)                                                           | DONE   | see Phase 11 notes                          |
+| 12  | Phone layout, Excel-style lists, udhaar / girvi / grahak registers                    | DONE   | see Phase 12 notes; 51/51 server, e2e 19/19 |
 
 ## Phase 7 notes (React client)
 
@@ -84,6 +86,13 @@ Done:
 - WhatsApp (12): bill message in the owner's format (multi-line, address, "Kripya seva ka avsar..."); a line whose field is empty is left out. Same rule for udhaar / girvi messages.
 - Menu collapses to icons (13, saved per device); Light / Dark / phone setting via "Rang" in the menu (14); Dashboard key numbers above the alerts (16).
 - Tests: server 51/51 (new: hand udhaar + oldest-first jama, party filters, rate history delete, PAN by cash / bill); e2e 18/18 (new: 24K auto-fill, thermal receipt, hand udhaar + jama + 80 mm print, party filters, one New button + menu collapse + theme).
+
+## Phase 12 notes (owner: phone layout, Excel lists, register print, Dec 2026)
+
+- **Phone:** dashboard numbers are no longer underlined links, the two big buttons stack, small dashboard tables stay tables. A table that is printed from a phone no longer turns into cards (the card layout is screen-only). Hidden screen-reader labels inside a scrolling table no longer make the page scroll sideways.
+- **Excel-style lists (`table.xl`):** grahak / party, udhaar and girvi lists: boxed cells, 1-2-3 numbering, header and the #/naam columns stay in place while the sheet scrolls sideways on a phone. Grahak page has "+ Naya grahak" and "+ Nayi party / karigar" buttons (form opens on top, type pre-chosen).
+- **Registers (`components/Register.jsx`):** "Print / PDF" on udhaar, girvi and grahak pages prints a proper register: shop letterhead, filter line, numbered rows, totals, signature. "Gaon-wise print" groups the rows by gaon with a total per gaon. It prints exactly the list on screen (same filter: haalat, gaon, search); the grahak register fetches every page of the filter. Girvi register is A4 landscape.
+- **Gaon:** the udhaar and girvi lists now carry the grahak's gaon (`village`) and both pages have a Gaon filter. New girvi form has a Gaon field (saved on the grahak).
 
 ## Deploy notes (Hostinger Business hosting)
 

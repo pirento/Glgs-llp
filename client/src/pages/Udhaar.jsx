@@ -1,6 +1,7 @@
 // Udhaar register: totals on top, then one line per grahak with baaki. Filter, search, sort (kept for the session).
 // /udhaar/:id opens that grahak's profile (with "Jama" open when coming from the Jama button).
 import { useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, download } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
@@ -9,7 +10,8 @@ import { useSettings } from '../hooks/useSettings.js';
 import { Err, Loader, Top, BtnLink } from '../components/ui.jsx';
 import Profile from '../components/Profile.jsx';
 import { NEXT, TODO, RemindButton, vaadaText, UdhaarAddForm } from '../components/udhaar.jsx';
-import { M, dmy, today } from '../utils/format.js';
+import { RegisterDoc, gaonList } from '../components/Register.jsx';
+import { M, dmy } from '../utils/format.js';
 
 const FILTERS = {
   todo: ['Aaj ka kaam', u => TODO.includes(u.next)],
@@ -20,6 +22,7 @@ const FILTERS = {
 // Column sort: key -> [value of a line, first direction]. Empty values (no vaada / no jama) always go last.
 const SORTS = {
   name: [u => String(u.name).toLowerCase(), 1],
+  gaon: [u => String(u.village || '').toLowerCase() || null, 1],
   balance: [u => u.balance, -1],
   days: [u => u.oldestDays ?? 0, -1],
   vaada: [u => (u.promise && u.next !== 'ok' ? String(u.promise.promise_date).slice(0, 10) : null), 1],
@@ -56,6 +59,8 @@ function Register() {
   const todo = all.filter(u => TODO.includes(u.next));
   const [f, setF] = useState(() => (FILTERS[ss('uf')] ? ss('uf') : ''));
   const [q, setQ] = useState(ss('uq'));
+  const [gaon, setGaon] = useState(ss('ug'));
+  const [byGaon, setByGaon] = useState(false);
   const [sort, setSort] = useState(() => {
     const [k, d] = ss('us').split(':');
     return SORTS[k] ? [k, Number(d)] : ['', 0];
@@ -67,7 +72,15 @@ function Register() {
   const filter = f || (todo.length ? 'todo' : 'all');
   const sum = list => list.reduce((x, u) => x + u.balance, 0);
   const s = q.trim().toLowerCase();
-  const rows = all.filter(FILTERS[filter][1]).filter(u => !s || String(u.name).toLowerCase().includes(s) || String(u.mobile).includes(s));
+  const villages = gaonList(all);
+  const rows = all
+    .filter(FILTERS[filter][1])
+    .filter(u => !gaon || u.village === gaon)
+    .filter(u => !s || String(u.name).toLowerCase().includes(s) || String(u.mobile).includes(s));
+  const doPrint = g => {
+    flushSync(() => setByGaon(g));
+    print();
+  };
   const [sk, sd] = sort;
   if (sk) {
     const v = SORTS[sk][0];
@@ -100,15 +113,33 @@ function Register() {
         <button className="btn" onClick={() => download('/reports/udhaar', { format: 'csv' }).catch(x => alert(x.message))}>
           Excel
         </button>
-        <button className="btn" onClick={() => print()}>
-          Print
+        <button className="btn" onClick={() => doPrint(false)}>
+          Print / PDF
+        </button>
+        <button className="btn" onClick={() => doPrint(true)}>
+          Gaon-wise print
         </button>
       </Top>
       {adding && <UdhaarAddForm onClose={() => setAdding(false)} onDone={r => nav('/udhaar/' + r.party_id)} />}
-      <h2 className="print-only">
-        {S.shop.name}: Udhaar register · {dmy(today())}
-      </h2>
-      <div className="grid g4 ukpi" style={{ marginBottom: 16 }}>
+      <RegisterDoc
+        s={S}
+        title="Udhaar Register"
+        byGaon={byGaon}
+        rows={rows}
+        filter={[FILTERS[filter][0], gaon && 'Gaon: ' + gaon, q.trim() && `"${q.trim()}"`].filter(Boolean).join(' · ')}
+        pairs={[['Kul baaki', '₹ ' + M(sum(rows))]]}
+        cols={[
+          { h: 'Grahak', v: u => u.name, w: true },
+          { h: 'Mobile', v: u => u.mobile },
+          { h: 'Gaon', v: u => u.village },
+          { h: 'Baaki ₹', v: u => M(u.balance), n: true, sum: l => M(sum(l)) },
+          { h: 'Din', v: u => u.oldestDays ?? 0, n: true },
+          { h: 'Haalat', v: u => [u.overdue && 'Overdue', NEXT[u.next][0]].filter(Boolean).join(' · '), w: true },
+          { h: 'Vaada', v: u => (u.promise && u.next !== 'ok' ? vaadaText(u) : ''), w: true },
+          { h: 'Aakhri jama', v: u => (u.lastPaid ? `₹${M(u.lastPaid.amount)} · ${dmy(u.lastPaid.date)}` : '') },
+        ]}
+      />
+      <div className="grid g4 ukpi noprint" style={{ marginBottom: 16 }}>
         <div className="kpi dark">
           <span>Kul udhaar baaki</span>
           <b>₹{M(sum(all))}</b>
@@ -132,8 +163,8 @@ function Register() {
           <small>₹{M(sum(all.filter(u => u.next === 'wait')))} aane wala</small>
         </div>
       </div>
-      <div className="card">
-        <div className="ubar noprint">
+      <div className="card noprint">
+        <div className="ubar">
           <div className="toolbar" role="radiogroup" aria-label="Kaunse dikhayein">
             {Object.entries(FILTERS).map(([k, [label, fn]]) => (
               <label className="pill" key={k}>
@@ -170,8 +201,28 @@ function Register() {
               <option value="balance:1">Baaki: kam pehle</option>
               <option value="days:-1">Din: purana pehle</option>
               <option value="name:1">Naam: A-Z</option>
+              <option value="gaon:1">Gaon: A-Z</option>
               <option value="vaada:1">Vaada: jaldi wala pehle</option>
               <option value="paid:-1">Aakhri jama: naya pehle</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="ug" className="sr">
+              Gaon
+            </label>
+            <select
+              id="ug"
+              value={gaon}
+              onChange={e => {
+                ss('ug', e.target.value);
+                setGaon(e.target.value);
+                setShown(PAGE);
+              }}
+            >
+              <option value="">Sab gaon</option>
+              {villages.map(v => (
+                <option key={v}>{v}</option>
+              ))}
             </select>
           </div>
           <div>
@@ -196,10 +247,12 @@ function Register() {
           <span className="hide-stack"> Column ka naam (Baaki, Din…) dabao to us hisaab se line lagengi.</span>
         </p>
         <div className="scroll">
-          <table className="ureg">
+          <table className="ureg xl">
             <thead>
               <tr>
-                <Th k="name" label="Grahak" />
+                <th className="sn">#</th>
+                <Th k="name" label="Grahak" cls="nm" />
+                <Th k="gaon" label="Gaon" />
                 <Th k="balance" label="Baaki ₹" cls="n" />
                 <Th k="days" label="Din" cls="n" />
                 <th>Haalat</th>
@@ -212,22 +265,24 @@ function Register() {
             </thead>
             <tbody>
               {rows.length ? (
-                rows.slice(0, shown).map(u => {
+                rows.slice(0, shown).map((u, i) => {
                   const [label, cls] = NEXT[u.next];
                   return (
                     <tr key={u.id} onClick={e => !e.target.closest('a, button') && nav('/udhaar/' + u.id)}>
-                      <td>
+                      <td className="sn">{i + 1}</td>
+                      <td className="nm">
                         <Link to={`/udhaar/${u.id}`}>
                           <b>{u.name}</b>
                         </Link>
                         <br />
                         <small className="muted">{u.mobile}</small>
                       </td>
+                      <td>{u.village}</td>
                       <td className="n">
                         <b>{M(u.balance)}</b>
                       </td>
                       <td className="n">{u.oldestDays ?? 0}</td>
-                      <td>
+                      <td className="wrap">
                         {u.overdue && <span className="tag bad">Overdue </span>}
                         {label && <span className={`tag ${cls}`}>{label}</span>}
                       </td>
@@ -258,7 +313,7 @@ function Register() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={7} className="muted">
+                  <td colSpan={9} className="muted">
                     {filter === 'todo' ? 'Aaj kisi ko yaad dilana nahi hai' : 'Koi grahak nahi mila'}
                   </td>
                 </tr>
@@ -267,7 +322,7 @@ function Register() {
             {rows.length > 0 && (
               <tfoot>
                 <tr>
-                  <th>Kul ({rows.length} grahak)</th>
+                  <th colSpan={3}>Kul ({rows.length} grahak)</th>
                   <th className="n">{M(sum(rows))}</th>
                   <th colSpan={5} />
                 </tr>

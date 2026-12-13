@@ -36,15 +36,15 @@ export const Err = ({ error }) => (error ? <p className="err">{error.message || 
 export const Ok = ({ msg }) => (msg ? <p className="msg-ok">{msg}</p> : null);
 
 // Table: cols = header names, num = indexes of number columns (right aligned), children = <tr> rows.
-export function Table({ cols, num = [], empty = 'Abhi kuch nahi hai', children, foot }) {
+export function Table({ cols, num = [], empty = 'Abhi kuch nahi hai', children, foot, cls, nm }) {
   const rows = [].concat(children || []).filter(Boolean);
   return (
     <div className="scroll">
-      <table>
+      <table className={cls}>
         <thead>
           <tr>
             {cols.map((c, i) => (
-              <th key={i} className={num.includes(i) ? 'n' : ''}>
+              <th key={i} className={[num.includes(i) && 'n', c === '#' && 'sn', i === nm && 'nm'].filter(Boolean).join(' ')}>
                 {c}
               </th>
             ))}

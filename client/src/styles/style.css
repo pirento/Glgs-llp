@@ -1019,6 +1019,10 @@ table.lines select {
   .side.open .navgrp {
     margin-top: 6px;
   }
+  /* keep the first menu item (Dashboard) clear of the logo */
+  .side.open > nav.navgrp:first-of-type {
+    margin-top: 18px;
+  }
   .side.open {
     overflow: auto;
   }

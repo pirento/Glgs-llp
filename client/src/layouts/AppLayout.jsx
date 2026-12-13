@@ -151,8 +151,8 @@ export default function AppLayout() {
             </span>
           </span>
         </NavLink>
-        <button className="btn small side-btn menu-btn" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-          ☰ Menu
+        <button className="btn small side-btn menu-btn" aria-label={open ? 'Menu band karo' : 'Menu'} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          {open ? '✕ Band karo' : '☰ Menu'}
         </button>
         <button
           className="btn small side-btn collapse-btn"

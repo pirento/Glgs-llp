@@ -100,6 +100,7 @@ Done:
 ## Phase 13 notes (owner: audit log, overlaps, dead code, Dec 2026)
 
 - **Audit log:** the detail is a wrapped "field value" list instead of one long JSON line; a change shows as `old → new`; a long entry (a deleted bill's copy) stays folded under "N cheezein dekho". A Settings save now logs only the fields that changed (`shop.name: { from, to }`), not the whole form; long text such as a logo picture is logged as its length only.
+- **Phone menu:** "« Menu chhota karo" showed as a full-width button inside the open phone menu and did nothing there (a stronger CSS rule overrode the one that hid it). Now hidden on phone; the top button reads "✕ Band karo" while the menu is open. e2e checks both.
 - **Tags:** a tag next to text or another tag keeps a gap (Users page showed "4:51 pm2FA"). Karigar empty list says where to add one.
 - **Dead code removed:** the old MySQL app (`services/`, `shared/`, root `test/`, `scripts/`, Docker files, old root `.env.example`), an unused validator middleware, zod, and a few unused helpers. Root `package.json` now only builds, starts and formats the new app; CI checks formatting too. `migrate-mysql` stays (owner decision).
 - **Checked:** server tests 51/51, browser e2e 19/19, every screen at 412 and 1280 px (no errors, no sideways scroll), overlap audit at 360–1280 px with tags included: no issues; lint 0 warnings; prettier clean.

@@ -177,6 +177,24 @@ await step('party filters: gaon and udhaar baaki', async () => {
   await page.waitForSelector('td a:has-text("Mohan Lal")');
   if ((await page.locator('tbody tr').count()) !== 1) throw new Error('filter not applied');
 });
+await step('naya grahak button; numbered sheet; udhaar register print with gaon filter', async () => {
+  await page.goto(B + '/parties');
+  await click('+ Naya grahak');
+  await page.fill('#na', 'Geeta Devi');
+  await page.fill('#nm', '9812345111');
+  await page.fill('#nv', 'Rampur');
+  await click('Save karo');
+  await page.waitForURL(/\/parties\/[0-9a-f]{24}/);
+  await page.goto(B + '/parties?village=Rampur');
+  await page.waitForSelector('table.xl td.sn:has-text("2")');
+  await page.goto(B + '/udhaar');
+  await page.locator('label.pill:has-text("Sab")').click();
+  await page.selectOption('#ug', 'Rampur');
+  await page.evaluate(() => (window.print = () => {}));
+  await click('Gaon-wise print');
+  const t = await page.locator('.reg').innerText();
+  if (!t.includes('Udhaar Register') || !t.includes('Mohan Lal') || !t.includes('Gaon: Rampur') || t.includes('Ramesh')) throw new Error('register');
+});
 await step('one New button: bill or quotation inside; menu collapse; light / dark', async () => {
   await page.goto(B + '/new/invoice');
   await page.locator('label.pill:has-text("Quotation")').click();

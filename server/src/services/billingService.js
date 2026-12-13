@@ -7,7 +7,7 @@ import { computeBill, toPaise, fyLabel, upiLink, inWords } from '../utils/calc.j
 import { bad, notFoundErr, MOBILE, GSTIN, PAN, MODES_IN, like, str } from '../utils/http.js';
 import { todayIST, addDays, daysBetween } from '../utils/dates.js';
 import { withTx } from '../utils/tx.js';
-import { getSettings, snapshotOf, withSnapshot } from './settingsService.js';
+import { getSettings, snapId, docSettings } from './settingsService.js';
 import { rateMap } from './rateService.js';
 import { nextNumber } from './counterService.js';
 import { audit } from './auditService.js';
@@ -135,7 +135,7 @@ async function checkBill(body, user, kind, exceptInvoice) {
     calc,
     advance: advance.id ? advance : null,
     interState: input.interState,
-    snapshot: snapshotOf(settings),
+    snap: await snapId(settings),
   };
   return { settings, cust, calc, data, advance };
 }
@@ -312,7 +312,11 @@ export async function editBill(user, id, body) {
       await lockAdvance(session, body, cust, advance, b._id);
     }
     const dueDate = isInv && calc.udhaar > 0 ? body.due_date || addDays(b.date, Number(settings.udhaar.due_days) || 30) : null;
-    if (b.data?.snapshot) data.snapshot = b.data.snapshot; // an edit keeps the shop details the bill was first printed with
+    // an edit keeps the shop details the bill was first printed with
+    if (b.data?.snapshot) {
+      data.snapshot = b.data.snapshot;
+      delete data.snap;
+    } else if (b.data?.snap) data.snap = b.data.snap;
     Object.assign(b, { party_id: partyId, ...money(cust, calc, isInv, dueDate), data, edited_at: new Date(), edited_by: user.id });
     b.markModified('data');
     await b.save({ session });
@@ -435,7 +439,7 @@ export async function getBill(id) {
     open,
     qr,
     words: inWords(b.total),
-    settings: withSnapshot(settings, b.data?.snapshot),
+    settings: await docSettings(b.data),
     creditNotes,
     refundable: b.kind === 'invoice' && b.status === 'active' ? await refundable(b) : 0,
   };
@@ -499,7 +503,8 @@ export async function returnBill(user, id, body) {
   const refunds = (body.payments || []).map(p => ({ mode: p.mode, amount: toPaise(p.amount) })).filter(p => p.amount);
   for (const p of refunds) if (!MODES_IN.includes(p.mode) || p.amount < 0) throw bad('Wapas diya paisa galat hai');
   const refund = refunds.reduce((x, p) => x + p.amount, 0);
-  const settings = await getSettings();
+  const settings = await getSettings(),
+    snap = await snapId(settings);
   return withTx(async session => {
     const b = await Invoice.findById(id).session(session);
     if (!b || b.kind !== 'invoice' || b.status !== 'active') throw bad('Is bill ki wapsi nahi ho sakti');
@@ -538,7 +543,7 @@ export async function returnBill(user, id, body) {
           reason,
           ...amt,
           refund,
-          data: { refunds, given, lines: pick.sort((x, y) => x - y), full: last && !done.size, snapshot: snapshotOf(settings) },
+          data: { refunds, given, lines: pick.sort((x, y) => x - y), full: last && !done.size, snap },
           user_id: user.id,
         },
       ],
@@ -637,5 +642,5 @@ export async function getCreditNote(id) {
   const cn = await CreditNote.findById(id).lean();
   if (!cn) throw notFoundErr('Credit note');
   const bill = await Invoice.findById(cn.invoice_id).lean();
-  return { creditNote: { ...cn, id: String(cn._id) }, bill, settings: withSnapshot(await getSettings(), cn.data?.snapshot), words: inWords(cn.total) };
+  return { creditNote: { ...cn, id: String(cn._id) }, bill, settings: await docSettings(cn.data), words: inWords(cn.total) };
 }

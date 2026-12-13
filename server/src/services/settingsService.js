@@ -1,4 +1,5 @@
-import { Setting } from '../models/index.js';
+import { createHash } from 'node:crypto';
+import { Setting, ShopSnapshot } from '../models/index.js';
 import { DEFAULT_SETTINGS } from '../config/defaults.js';
 
 // Settings change rarely and are read on almost every request: keep a copy for a few seconds.
@@ -23,6 +24,25 @@ export const snapshotOf = s => ({
 });
 // Documents saved before snapshots existed print with today's settings.
 export const withSnapshot = (s, snap) => (snap ? { ...s, shop: snap.shop, bank: snap.bank, gst: snap.gst, bill: { ...s.bill, ...snap.bill } } : s);
+
+// Save the current shop details once (same details = same id) and return the id a document keeps in data.snap.
+// Call it before the document's transaction: a duplicate insert inside one would abort it.
+export async function snapId(s) {
+  const v = snapshotOf(s);
+  const _id = createHash('sha256').update(JSON.stringify(v)).digest('base64url').slice(0, 16);
+  await ShopSnapshot.updateOne({ _id }, { $setOnInsert: { v } }, { upsert: true });
+  return _id;
+}
+// Settings to print a saved document with: its own shop details (data.snap id, or data.snapshot copied in by older
+// versions), else today's. A snapshot never changes, so it is kept in memory once read.
+const snaps = new Map();
+export async function docSettings(data) {
+  const s = await getSettings();
+  if (data?.snapshot) return withSnapshot(s, data.snapshot);
+  if (!data?.snap) return s;
+  if (!snaps.has(data.snap)) snaps.set(data.snap, (await ShopSnapshot.findById(data.snap).lean())?.v);
+  return withSnapshot(s, snaps.get(data.snap));
+}
 
 // Save only known groups and fields; unknown keys are dropped.
 export async function saveSettings(body, session) {

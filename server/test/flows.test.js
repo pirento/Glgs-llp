@@ -185,7 +185,17 @@ describe('quotation, purchase, advance, stock', () => {
     data(await owner('put', '/settings', { shop: { ...old.shop, name: 'Naya Naam' } }));
     expect(data(await owner('get', '/settings')).shop.name).toBe('Naya Naam');
     expect(data(await owner('get', `/invoices/${bill.id}`)).settings.shop.name).toBe(old.shop.name);
+    // the shop details are stored once per version, the bill keeps only the id (not a copy each)
+    const bill2 = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));
+    const [d1, d2] = await Promise.all([bill.id, bill2.id].map(i => Invoice.findById(i).lean()));
+    expect(d1.data.snapshot).toBeUndefined();
+    expect(d1.data.snap).toBeTruthy();
+    expect(d2.data.snap).not.toBe(d1.data.snap);
+    expect(data(await owner('get', `/invoices/${bill2.id}`)).settings.shop.name).toBe('Naya Naam');
     data(await owner('put', '/settings', { shop: old.shop }));
+    clearSettingsCache();
+    const bill3 = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));
+    expect((await Invoice.findById(bill3.id).lean()).data.snap).toBe(d1.data.snap);
     const byMode = data(await owner('get', '/invoices?mode=card'));
     expect(byMode.map(b => b.id)).toContain(bill.id);
     expect(data(await owner('get', '/invoices?metal=silver')).map(b => b.id)).not.toContain(bill.id);
@@ -301,9 +311,21 @@ describe('udhaar diary, girvi, karigar, import', () => {
     data(await owner('put', '/settings', { girvi: { allow_new: true } }));
     clearSettingsCache();
     const ng = data(
-      await owner('post', '/girvi', { name: 'X', mobile: '9876500009', item: 'Chain', metal: 'Gold', gross: '5', principal: '10000', rate: '2', mode: 'cash' }),
+      await owner('post', '/girvi', {
+        name: 'X',
+        mobile: '9876500009',
+        village: 'Sonpur',
+        item: 'Chain',
+        metal: 'Gold',
+        gross: '5',
+        principal: '10000',
+        rate: '2',
+        mode: 'cash',
+      }),
     );
     expect(ng.number).toMatch(/^GV\//);
+    // the girvi list carries the grahak's gaon (for the gaon filter / gaon-wise register)
+    expect(data(await staff('get', '/girvi?q=9876500009')).map(g => g.village)).toEqual(['Sonpur']);
   });
   test('karigar khata', async () => {
     const k = data(await staff('post', '/karigars', { name: 'Mohan' }));
@@ -356,6 +378,7 @@ describe('owner issue list: hand udhaar, jama on old udhaar, rate history delete
     expect((await owner('get', '/parties?kind=karigar')).body.data.some(p => p.id === pid)).toBe(false);
     expect((await owner('get', '/parties?kind=customer')).body.data.some(p => p.id === pid)).toBe(true);
     expect((await owner('get', '/parties?q=Rampur')).body.data.some(p => p.id === pid)).toBe(true);
+    expect(data(await owner('get', '/udhaar')).find(u => u.id === pid).village).toBe('Rampur');
     data(await owner('patch', `/parties/${pid}`, { name: shyam.name, mobile: shyam.mobile, kind: 'karigar' }));
     expect((await owner('get', '/parties?kind=karigar')).body.data.map(p => p.id)).toEqual([pid]);
   });

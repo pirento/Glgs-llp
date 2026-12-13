@@ -226,7 +226,7 @@ async function buildUdhaarList(partyId) {
   }
   const parties = new Map();
   for (let i = 0; i < ids.length; i += 5000)
-    for (const p of await Party.find({ _id: { $in: ids.slice(i, i + 5000) } }, 'name mobile address').lean()) parties.set(String(p._id), p);
+    for (const p of await Party.find({ _id: { $in: ids.slice(i, i + 5000) } }, 'name mobile address village').lean()) parties.set(String(p._id), p);
   const fu = new Map();
   for (const f of await chunks(UdhaarFollowup, {}, 'party_id date kind promise_date promise_amount created_at', { _id: 1 })) {
     const k = String(f.party_id);
@@ -261,6 +261,7 @@ async function buildUdhaarList(partyId) {
       name: p.name,
       mobile: p.mobile,
       address: p.address,
+      village: p.village || '',
       balance,
       ...age,
       ...f,

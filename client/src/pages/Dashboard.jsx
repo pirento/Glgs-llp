@@ -294,14 +294,15 @@ export default function Dashboard() {
               Poori list →
             </Link>
           </div>
-          <Table cols={['Grahak', 'Mobile', 'Baaki', 'Din']} num={[2, 3]} empty="Kisi ka udhaar baaki nahi">
+          <Table cls="xl" cols={['Grahak', 'Baaki', 'Din']} num={[1, 2]} empty="Kisi ka udhaar baaki nahi">
             {d.topUdhaar.map(u => (
               <tr key={u.id}>
                 <td>
                   <Link to={`/udhaar/${u.id}`}>{u.name}</Link>
-                  {u.overdue && <span className="tag bad"> Overdue</span>}
+                  <div className="sub">
+                    {u.mobile} {u.overdue && <span className="tag bad">Overdue</span>}
+                  </div>
                 </td>
-                <td>{u.mobile}</td>
                 <td className="n">₹{M(u.balance)}</td>
                 <td className="n">{u.oldestDays ?? ''}</td>
               </tr>
@@ -315,7 +316,7 @@ export default function Dashboard() {
               <Link to="/quotations?state=open">Khuli quotation {d.openQuotes}</Link> · {period} dukaan se gaya ₹{M(paidOut)}
             </small>
           </div>
-          <Table cols={['Number', 'Customer', 'Total', '']} num={[2]}>
+          <Table cls="xl" cols={['Number', 'Customer', 'Total', '']} num={[2]}>
             {d.recent.map(b => (
               <tr key={b.id}>
                 <td>

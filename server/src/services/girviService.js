@@ -1,6 +1,6 @@
 // Girvi (pledge): interest, jama, chhudana (release), neelam (auction). New girvi only when the owner
 // turns it on (Settings > Girvi > allow_new) because it needs a money-lending licence.
-import { Girvi, GirviPayment, Payment } from '../models/index.js';
+import { Girvi, GirviPayment, Payment, Party } from '../models/index.js';
 import { girviInterest, toPaise, toMg, toBp, fyLabel } from '../utils/calc.js';
 import { bad, notFoundErr, MODES_IN, MOBILE, like, str } from '../utils/http.js';
 import { todayIST } from '../utils/dates.js';
@@ -24,7 +24,11 @@ export async function listGirvi({ q, status }) {
   if (['chalu', 'chhuda', 'neelam'].includes(status)) f.status = status;
   if (re) f.$or = ['old_no', 'name', 'mobile', 'item'].map(k => ({ [k]: re }));
   const rows = await Girvi.find(f).sort({ status: 1, date: 1 }).limit(1000).lean();
-  return rows.map(g => girviCalc(g, settings));
+  // gaon comes from the grahak's party (girvi itself keeps only the pata)
+  const vil = new Map(
+    (await Party.find({ _id: { $in: rows.map(g => g.party_id).filter(Boolean) } }, 'village').lean()).map(p => [String(p._id), p.village || '']),
+  );
+  return rows.map(g => ({ ...girviCalc(g, settings), village: vil.get(String(g.party_id)) || '' }));
 }
 
 export async function getGirvi(id) {
@@ -130,7 +134,7 @@ export async function createGirvi(user, b) {
   if (!(rate >= 0) || rate > 1000) throw bad('Byaaj dar (% mahina) galat hai');
   if (!MODES_IN.includes(b.mode)) throw bad('Mode galat hai');
   return withTx(async session => {
-    const partyId = await upsertParty({ name, mobile, address: b.address }, session);
+    const partyId = await upsertParty({ name, mobile, address: b.address, village: b.village }, session);
     const date = todayIST();
     const no = await nextNumber(`GV/${fyLabel(date)}`, { session });
     const [g] = await Girvi.create(

@@ -104,14 +104,17 @@ export default function AppLayout() {
     return () => window.removeEventListener('udhaar-changed', load);
   }, [loc.pathname]);
   // Phone: tables turn into cards; each cell shows its column name from the header.
+  // Excel-style sheets (.xl) stay a grid and scroll sideways instead.
   useEffect(() => {
     const el = mainRef.current;
     const label = () =>
-      el.querySelectorAll('table:not(.sumbox)').forEach(t => {
+      el.querySelectorAll('table:not(.sumbox):not(.xl)').forEach(t => {
         if (t.closest('.inv, .doc')) return;
         if (!t.classList.contains('lines')) t.classList.add('stack');
         const h = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
-        t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => h[i] && !td.dataset.label && (td.dataset.label = h[i])));
+        t.querySelectorAll('tbody tr').forEach(tr =>
+          [...tr.children].forEach((td, i) => h[i] && td.colSpan < 2 && !td.dataset.label && (td.dataset.label = h[i])),
+        );
       });
     const mo = new MutationObserver(label);
     mo.observe(el, { childList: true, subtree: true });

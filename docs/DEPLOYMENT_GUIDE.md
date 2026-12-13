@@ -28,6 +28,8 @@ hPanel → Websites → add a website → Node.js app from GitHub, repository `p
 | Entry file      | `server/src/server.js`                                                                  |
 | Env variables   | `NODE_ENV`, `APP_URL`, `MONGODB_URI`, `JWT_SECRET`, `SETUP_KEY` (+ optional ones below) |
 
+`MONGODB_URI` must hold the user and password itself (`mongodb+srv://USER:PASSWORD@cluster…/glgs?retryWrites=true&w=majority`); separate username/password variables are not read. Hostinger loads the entry file with `require()`, so keep top-level `await` out of `server/src/server.js`.
+
 Every push to `main` builds and deploys again. In Atlas → Network Access allow the hosting server's outgoing IP (or `0.0.0.0/0` with a long database password).
 
 ## 2. Server setup (Node 22)

@@ -93,6 +93,8 @@ Done:
 - **Excel-style lists (`table.xl`):** grahak / party, udhaar and girvi lists: boxed cells, 1-2-3 numbering, header and the #/naam columns stay in place while the sheet scrolls sideways on a phone. Grahak page has "+ Naya grahak" and "+ Nayi party / karigar" buttons (form opens on top, type pre-chosen).
 - **Registers (`components/Register.jsx`):** "Print / PDF" on udhaar, girvi and grahak pages prints a proper register: shop letterhead, filter line, numbered rows, totals, signature. "Gaon-wise print" groups the rows by gaon with a total per gaon. It prints exactly the list on screen (same filter: haalat, gaon, search); the grahak register fetches every page of the filter. Girvi register is A4 landscape.
 - **Gaon:** the udhaar and girvi lists now carry the grahak's gaon (`village`) and both pages have a Gaon filter. New girvi form has a Gaon field (saved on the grahak).
+- **Less data per bill:** the shop details a document prints with (shop, bank, GST, terms: ~1.5 KB) were copied into every bill, purchase and credit note. Now they are saved once per version in `shopsnapshots` and the document keeps a 16-character id (`data.snap`); a bill went from about 3 KB to 1.5 KB. Old documents keep their copy and still print with it. AI munim drafts are removed after 90 days.
+- **Checked:** every screen at 360 / 412 / 768 / 1024 / 1280 px wide (also with the forms and the phone menu open): no button or field lies on another, no button text is cut, nothing sticks out of the screen. Phone: all six grahak tabs show (3 per row) instead of half hidden in a sideways strip; "Menu chhota karo" hidden in the phone menu.
 
 ## Deploy notes (Hostinger Business hosting)
 

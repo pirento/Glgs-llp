@@ -185,7 +185,17 @@ describe('quotation, purchase, advance, stock', () => {
     data(await owner('put', '/settings', { shop: { ...old.shop, name: 'Naya Naam' } }));
     expect(data(await owner('get', '/settings')).shop.name).toBe('Naya Naam');
     expect(data(await owner('get', `/invoices/${bill.id}`)).settings.shop.name).toBe(old.shop.name);
+    // the shop details are stored once per version, the bill keeps only the id (not a copy each)
+    const bill2 = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));
+    const [d1, d2] = await Promise.all([bill.id, bill2.id].map(i => Invoice.findById(i).lean()));
+    expect(d1.data.snapshot).toBeUndefined();
+    expect(d1.data.snap).toBeTruthy();
+    expect(d2.data.snap).not.toBe(d1.data.snap);
+    expect(data(await owner('get', `/invoices/${bill2.id}`)).settings.shop.name).toBe('Naya Naam');
     data(await owner('put', '/settings', { shop: old.shop }));
+    clearSettingsCache();
+    const bill3 = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));
+    expect((await Invoice.findById(bill3.id).lean()).data.snap).toBe(d1.data.snap);
     const byMode = data(await owner('get', '/invoices?mode=card'));
     expect(byMode.map(b => b.id)).toContain(bill.id);
     expect(data(await owner('get', '/invoices?metal=silver')).map(b => b.id)).not.toContain(bill.id);

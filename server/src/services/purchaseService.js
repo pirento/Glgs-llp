@@ -4,7 +4,7 @@ import { oldLine, toPaise, fyLabel, inWords } from '../utils/calc.js';
 import { bad, notFoundErr, MOBILE, MODES_IN, like, str } from '../utils/http.js';
 import { todayIST } from '../utils/dates.js';
 import { withTx } from '../utils/tx.js';
-import { getSettings, snapshotOf, withSnapshot } from './settingsService.js';
+import { getSettings, snapId, docSettings } from './settingsService.js';
 import { rateMap } from './rateService.js';
 import { nextNumber } from './counterService.js';
 import { audit } from './auditService.js';
@@ -73,6 +73,7 @@ const removeEntries = async (session, pv) => {
 
 export async function createPurchase(user, body) {
   const { settings, seller, lines, total, pays, paid } = await checkPurchase(body, user);
+  const snap = await snapId(settings);
   return withTx(async session => {
     const partyId = await upsertParty(seller, session);
     const date = todayIST();
@@ -87,7 +88,7 @@ export async function createPurchase(user, body) {
           mobile: seller.mobile,
           id_last4: seller.id_last4,
           test_method: seller.test_method,
-          data: { lines, payments: pays, address: seller.address, snapshot: snapshotOf(settings) },
+          data: { lines, payments: pays, address: seller.address, snap },
           total,
           user_id: user.id,
         },
@@ -101,6 +102,7 @@ export async function createPurchase(user, body) {
 }
 export async function editPurchase(user, id, body) {
   const { seller, lines, total, pays, paid, settings } = await checkPurchase(body, user);
+  const snap = await snapId(settings);
   await withTx(async session => {
     const pv = await Purchase.findById(id).session(session);
     if (!pv || pv.status !== 'active') throw bad('Sirf chalu voucher badal sakte hain');
@@ -115,7 +117,7 @@ export async function editPurchase(user, id, body) {
       mobile: seller.mobile,
       id_last4: seller.id_last4,
       test_method: seller.test_method,
-      data: { lines, payments: pays, address: seller.address, snapshot: pv.data?.snapshot || snapshotOf(settings) },
+      data: { lines, payments: pays, address: seller.address, ...(pv.data?.snapshot ? { snapshot: pv.data.snapshot } : { snap: pv.data?.snap || snap }) },
       total,
       edited_at: new Date(),
       edited_by: user.id,
@@ -190,5 +192,5 @@ export async function listPurchases({ from, to, q, page = 1, limit = 50 }) {
 export async function getPurchase(id) {
   const p = await Purchase.findById(id).lean();
   if (!p) throw notFoundErr('Voucher');
-  return { purchase: { ...p, id: String(p._id) }, settings: withSnapshot(await getSettings(), p.data?.snapshot), words: inWords(p.total) };
+  return { purchase: { ...p, id: String(p._id) }, settings: await docSettings(p.data), words: inWords(p.total) };
 }

@@ -2703,3 +2703,33 @@ a.dstat:hover b {
     overflow-wrap: anywhere;
   }
 }
+
+/* phone: every grahak tab visible (3 per row) instead of half of them hidden in a sideways strip */
+@media (max-width: 640px) {
+  .ptabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    overflow: visible;
+    border-bottom: 0;
+  }
+  .ptab {
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 6px;
+    font-size: 13px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+  .ptab[aria-selected='true'] {
+    background: var(--ink);
+    color: var(--paper);
+    border-color: var(--ink);
+  }
+}
+/* phone menu: "Menu chhota karo" is only for the computer's side menu */
+@media (max-width: 860px) {
+  .side.open > .collapse-btn {
+    display: none;
+  }
+}

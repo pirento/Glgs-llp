@@ -229,25 +229,31 @@ await step('settings save', async () => {
   await page.waitForSelector('.savebar .msg-ok');
 });
 await step('signature upload in Settings; old bill shows signature and stamp', async () => {
-  // a pen stroke on white paper, drawn in the page, stands in for a photo of a signature
+  // a phone-like photo: square, paper shaded from light to grey, one pen stroke in the middle
   const png = await page.evaluate(() => {
     const c = document.createElement('canvas');
     c.width = 300;
-    c.height = 100;
+    c.height = 300;
     const g = c.getContext('2d');
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, 300, 100);
-    g.strokeStyle = '#123';
+    const shade = g.createLinearGradient(0, 0, 300, 300);
+    shade.addColorStop(0, '#d8d4cc');
+    shade.addColorStop(1, '#8c8780');
+    g.fillStyle = shade;
+    g.fillRect(0, 0, 300, 300);
+    g.strokeStyle = '#1e2878';
     g.lineWidth = 6;
     g.beginPath();
-    g.moveTo(20, 70);
-    g.bezierCurveTo(80, 0, 160, 120, 280, 30);
+    g.moveTo(20, 170);
+    g.bezierCurveTo(80, 100, 160, 220, 280, 130);
     g.stroke();
     return c.toDataURL('image/png').split(',')[1];
   });
   await page.goto(B + '/settings');
   await page.setInputFiles('#s-shop-signature', { name: 'sign.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await page.waitForSelector('img.sign-preview');
+  // cropped to the ink, not the whole shaded photo
+  const [w, h] = await page.$eval('img.sign-preview', i => [i.naturalWidth, i.naturalHeight]);
+  if (w < 2 * h) throw new Error(`signature not cropped to the ink: ${w}x${h}`);
   await click('Settings save karo');
   await page.waitForSelector('.savebar .msg-ok');
   await page.goto(billUrl);

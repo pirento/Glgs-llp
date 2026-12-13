@@ -124,6 +124,7 @@ Done:
 - **Stamp:** a round seal drawn from the settings (shop name round the top, the last part of the address round the bottom, a star in the middle), stamp-ink blue. Settings → Bill → "Sign ke saath gol mohar" turns it off.
 - Both print in every sign box (invoice / quotation, credit note, registers, purchase voucher, karigar and girvi prints): signature over the seal, above "Authorized Signatory". Old bills print the current signature too (it is not part of the saved shop snapshot). Invoice page counts are unchanged.
 - The owner's signature photo was cleaned for upload outside the repo; it is not committed.
+- Fix (owner: "stamp lag gaya par signature nahi laga"): phone photos have shaded paper. The first version used one fixed brightness cut-off, so the shade counted as ink: the "signature" became the whole grey photo with a tiny sign in the middle. Now each point is compared with the paper brightness around it (the photo shrunk in halves and stretched back), rows/columns with only a speck or two are ignored when cropping, and a see-through PNG counts as white paper. After a photo is chosen the field says to press "Settings save karo" (nothing is saved before that). The e2e uses a shaded square photo and checks the saved sign is cropped to the ink.
 
 ## Deploy notes (Hostinger Business hosting)
 

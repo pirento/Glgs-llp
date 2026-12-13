@@ -240,6 +240,13 @@ await step('report CSV', async () => {
   const [dl] = await Promise.all([page.waitForEvent('download'), click('Excel download')]);
   if (!dl.suggestedFilename().endsWith('.csv')) throw new Error('no csv');
 });
+await step('purana grahak: naam likhte hi sujhav, chunne par mobile bhar jata hai', async () => {
+  await page.goto(B + '/new/invoice');
+  await page.fill('#c-name', 'Mohan');
+  await page.locator('.pp-row:has-text("Mohan Lal")').click();
+  if (!/^\d{10}$/.test(await page.inputValue('#c-mobile'))) throw new Error('mobile not filled');
+  await page.waitForSelector('.pp-ok:has-text("Purana grahak")');
+});
 await step('every screen opens', async () => {
   const bad = [];
   for (const r of [

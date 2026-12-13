@@ -7,6 +7,7 @@ import { api } from '../services/api.js';
 import { useMe } from '../hooks/useMe.js';
 import { Err, Loader, Top } from '../components/ui.jsx';
 import InvoiceDoc, { COPIES } from '../components/InvoiceDoc.jsx';
+import PartyPick from '../components/PartyPick.jsx';
 import { GOLD_PURITIES, SILVER_PURITIES, inWords } from '../utils/calc.js';
 import { M, W, dmy, today, MODES, MODE_NAME, rs } from '../utils/format.js';
 
@@ -201,15 +202,26 @@ export default function BillForm() {
   const board = (m, p) => rates.find(r => r.metal === m && r.purity === p);
   const adv = advOf();
 
+  // An old grahak (picked from the suggestions, or found by the full mobile): fill the customer from their khata.
+  const fillCustomer = p => {
+    update(n => {
+      Object.assign(n.customer, {
+        name: p.name,
+        mobile: p.mobile,
+        address: p.address || '',
+        gstin: p.gstin || '',
+        pan: p.pan || '',
+        state_code: p.state_code || '',
+      });
+    });
+    setNote(p.balance > 0 ? `Dhyan do: ${p.name} ka pehle se ₹${M(p.balance)} baaki hai.` : '');
+  };
   const onMobile = async v => {
     if (!/^\d{10}$/.test(v)) return;
     const ps = await api.get('/parties', { q: v }).catch(() => []);
     const p = ps.find(x => x.mobile === v);
-    if (p)
-      update(n => {
-        Object.assign(n.customer, { name: p.name, address: p.address || '', gstin: p.gstin || '', pan: p.pan || '', state_code: p.state_code || '' });
-      });
-    setNote(p && p.balance > 0 ? `Dhyan do: ${p.name} ka pehle se ₹${M(p.balance)} baaki hai.` : '');
+    if (p) fillCustomer(p);
+    else setNote('');
   };
   const onHuid = async (i, v) => {
     if (!/^[A-Za-z0-9]{6}$/.test(v)) return;
@@ -406,6 +418,7 @@ export default function BillForm() {
                 <label htmlFor="c-name">Naam</label>
                 {inp('customer.name', { id: 'c-name' })}
               </div>
+              <PartyPick name={st.customer.name} mobile={st.customer.mobile} onPick={fillCustomer} />
               <div>
                 <label htmlFor="c-address">Pata</label>
                 {inp('customer.address', { id: 'c-address' })}
@@ -426,8 +439,8 @@ export default function BillForm() {
               </div>
             </div>
             <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 13 }}>
-              Naye gehne par wastage nahi lagta (sirf making, stone, hallmark). Wastage/cut sirf purane gold par. Udhaar ke liye naam + mobile zaroori. Purani
-              party mobile se apne aap bhar jayegi.
+              Naye gehne par wastage nahi lagta (sirf making, stone, hallmark). Wastage/cut sirf purane gold par. Udhaar ke liye naam + mobile zaroori. Purana
+              grahak naam ya mobile likhte hi neeche dikhega.
             </p>
             {note && <p className="err">{note}</p>}
             {kind === 'invoice' && advs.length > 0 && !st.advance && (

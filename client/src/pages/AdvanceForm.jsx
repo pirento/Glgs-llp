@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useMe } from '../hooks/useMe.js';
 import { Err, Loader, Top } from '../components/ui.jsx';
+import PartyPick from '../components/PartyPick.jsx';
 import { GOLD_PURITIES, SILVER_PURITIES, toPaise, toMg } from '../utils/calc.js';
 import { M, W, dmy, MODES, MODE_NAME, metalName, rs } from '../utils/format.js';
 
@@ -74,10 +75,11 @@ export default function AdvanceForm() {
   const amt = safe(() => toPaise(v.amount));
   const r = v.rate ? safe(() => toPaise(v.rate)) : board(v.metal, v.purity);
   const mgs = v.weight ? safe(() => toMg(v.weight)) : r ? Math.floor((amt * 1000) / r) : 0;
+  const fillCustomer = p => setV(x => ({ ...x, name: p.name, mobile: p.mobile, address: p.address || '' }));
   const onMobile = async m => {
     if (!/^\d{10}$/.test(m)) return;
     const p = (await api.get('/parties', { q: m }).catch(() => [])).find(x => x.mobile === m);
-    if (p) setV(x => ({ ...x, name: p.name, address: p.address || '' }));
+    if (p) fillCustomer(p);
   };
   const save = async e => {
     e.preventDefault();
@@ -123,9 +125,10 @@ export default function AdvanceForm() {
               {field('mobile', 'Mobile', { inputMode: 'numeric', maxLength: 10, required: true, disabled: !!edit, onBlur: e => onMobile(e.target.value) })}
               {field('name', 'Naam', { required: true, disabled: !!edit })}
               {field('address', 'Pata', { disabled: !!edit })}
+              {!edit && <PartyPick name={v.name} mobile={v.mobile} onPick={fillCustomer} />}
             </div>
             <p className="muted" style={{ margin: '8px 0 0' }}>
-              Purana grahak mobile se apne aap bhar jayega.
+              Purana grahak naam ya mobile likhte hi neeche dikhega.
             </p>
           </div>
           {used ? (

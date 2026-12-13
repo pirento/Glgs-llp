@@ -2827,3 +2827,74 @@ td.detail summary {
 .tag + .sub {
   margin-left: 6px;
 }
+
+/* Purana grahak suggestions under the name / mobile fields (components/PartyPick.jsx) */
+.pp {
+  grid-column: 1 / -1;
+}
+.pp:empty {
+  display: none;
+}
+.pp-ok {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ok);
+  color: var(--ok);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.pp-list {
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden;
+}
+.pp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--paper);
+}
+.pp-x {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  min-width: 40px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.pp-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  min-height: 44px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pp-row:hover,
+.pp-row:focus-visible {
+  background: var(--paper);
+}
+.pp-row > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pp-go {
+  flex: none;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, download } from '../services/api.js';
+import PartyPick from '../components/PartyPick.jsx';
 import { useLoad } from '../hooks/useLoad.js';
 import { useMe } from '../hooks/useMe.js';
 import { useSettings } from '../hooks/useSettings.js';
@@ -217,6 +218,7 @@ function NewGirvi({ S, villages }) {
           ))}
         </datalist>
         {f('address', 'Pata')}
+        <PartyPick />
         {f('item', 'Saamaan', { required: true })}
         {f('metal', 'Metal', { required: true, placeholder: 'Gold 22K' })}
         {f('gross', 'Gross g', { required: true, inputMode: 'decimal' })}

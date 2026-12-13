@@ -118,6 +118,13 @@ Done:
 - On "Naya grahak" an old mobile shows "Is mobile se pehle se khata hai" with "Khata kholo" (that form refuses a duplicate mobile anyway).
 - The server already keeps one khata per mobile number (`upsertParty`); the suggestions stop the same person being typed in under a second mobile or a different spelling. e2e checks the bill form.
 
+## Phase 16 notes (owner: signature and stamp on prints, Dec 2026)
+
+- **Signature:** Settings → Dukaan → "Signature": choose a photo of the signature on white paper. The app makes the paper clear (keeps the dark ink), crops it, sizes it to at most 600 × 240 and saves it as a PNG data URL in `shop.signature`. The server accepts only a PNG data URL up to 300 KB. It is stored in the settings (served only to logged-in users), not in the public site files. "Signature hatao" removes it.
+- **Stamp:** a round seal drawn from the settings (shop name round the top, the last part of the address round the bottom, a star in the middle), stamp-ink blue. Settings → Bill → "Sign ke saath gol mohar" turns it off.
+- Both print in every sign box (invoice / quotation, credit note, registers, purchase voucher, karigar and girvi prints): signature over the seal, above "Authorized Signatory". Old bills print the current signature too (it is not part of the saved shop snapshot). Invoice page counts are unchanged.
+- The owner's signature photo was cleaned for upload outside the repo; it is not committed.
+
 ## Deploy notes (Hostinger Business hosting)
 
 - Live site: `https://pirento-blank.online` (was the temporary `full-lightcoral-opossum-36.hostingersite.com`; Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.

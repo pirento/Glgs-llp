@@ -14,6 +14,8 @@ export const DEFAULT_SETTINGS = {
     state_name: 'Uttar Pradesh',
     state_code: '09',
     logo: '/logo.svg',
+    // owner's signature: a PNG data URL uploaded in Settings (only served to logged-in users), printed in the sign box
+    signature: '',
   },
   bank: {
     account_name: 'GLGS JEWELLERS LLP',
@@ -38,6 +40,8 @@ export const DEFAULT_SETTINGS = {
     quotation_valid_days: 3,
     // 0 = owner can edit a bill any day (as before); N = only within N days of the bill date
     edit_days: 0,
+    // round shop seal (drawn from the shop name and town) in the sign box
+    stamp: true,
     format: 'a4',
     declaration: 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.',
     terms: [

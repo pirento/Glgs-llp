@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api } from '../services/api.js';
+import PartyPick from '../components/PartyPick.jsx';
 import { useLoad } from '../hooks/useLoad.js';
 import { useMe } from '../hooks/useMe.js';
 import { useSettings } from '../hooks/useSettings.js';
@@ -210,6 +211,7 @@ function NewParty({ kind, villages, onClose }) {
           <label htmlFor="nd">Pata</label>
           <input id="nd" name="address" />
         </div>
+        <PartyPick action="Khata kholo" onPick={p => nav('/parties/' + p.id)} />
         <div>
           <label htmlFor="nk">Type</label>
           <select id="nk" name="kind" defaultValue={kind}>

@@ -1,5 +1,6 @@
 // Udhaar helpers shared by the register, the grahak profile and the dashboard.
 import { api } from '../services/api.js';
+import PartyPick from './PartyPick.jsx';
 import { WaButton } from './ui.jsx';
 import { useState } from 'react';
 import { M, dmy, fill, today, formData } from '../utils/format.js';
@@ -89,6 +90,7 @@ export function UdhaarAddForm({ party, onDone, onClose }) {
             {f('mobile', 'Mobile', { required: true, maxLength: 10, inputMode: 'numeric' })}
             {f('village', 'Gaon')}
             {f('address', 'Pata')}
+            <PartyPick />
           </>
         )}
         {f('amount', 'Udhaar ₹', { required: true, inputMode: 'decimal', autoFocus: !!party })}

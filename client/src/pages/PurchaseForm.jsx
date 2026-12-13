@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../services/api.js';
+import PartyPick from '../components/PartyPick.jsx';
 import { useMe } from '../hooks/useMe.js';
 import { Err, Loader, Top } from '../components/ui.jsx';
 import { oldLine } from '../utils/calc.js';
@@ -109,6 +110,7 @@ export default function PurchaseForm() {
               <label htmlFor="pa">Pata</label>
               <input id="pa" name="address" defaultValue={v.address} />
             </div>
+            {!edit && <PartyPick />}
             <div>
               <label htmlFor="pi">ID proof (sirf aakhri 4 ank)</label>
               <input id="pi" name="id_last4" inputMode="numeric" maxLength={4} defaultValue={v.id_last4} />

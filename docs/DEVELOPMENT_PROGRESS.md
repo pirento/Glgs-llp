@@ -105,6 +105,19 @@ Done:
 - **Dead code removed:** the old MySQL app (`services/`, `shared/`, root `test/`, `scripts/`, Docker files, old root `.env.example`), an unused validator middleware, zod, and a few unused helpers. Root `package.json` now only builds, starts and formats the new app; CI checks formatting too. `migrate-mysql` stays (owner decision).
 - **Checked:** server tests 51/51, browser e2e 19/19, every screen at 412 and 1280 px (no errors, no sideways scroll), overlap audit at 360–1280 px with tags included: no issues; lint 0 warnings; prettier clean.
 
+## Phase 14 notes (owner: invoice on one page, at most two, Dec 2026)
+
+- Every invoice printed at least 2 pages: "Hamara Bharosa" (assurance) always had its own page. It is now one line under the bill, above the declaration (Settings label updated).
+- Print is tighter than the screen: smaller cell padding, HUID on the item's own line, widest column for the terms, A4 margin 8 mm top/bottom (10 mm sides). Bills with more than 8 lines (items + old gold) use a compact layout (class `dense`).
+- **Two proper pages, not a cut:** a bill longer than one page is split by the app itself (`InvoiceDoc`), not by the printer. Page 1: full shop header with "Page 1 / 2", customer, the items that fit, and a last row "Aage page 2 par jaari…". Page 2: its own shop header (invoice no., date, grahak, "Page 2 / 2"), the other items with the total, old gold, totals, bank / terms / signature. How many items go on page 1 is estimated from the text: a long name that wraps counts as two rows (one page: up to 12 rows; page 1 of two: up to 34 rows).
+- Measured (A4 PDF, with one old gold line and payments): normal names 1–10 lines = 1 page, 11–40 lines = 2 pages; long names (wrapping) 1–5 = 1 page, 6–25 = 2 pages. Only bigger bills go to a 3rd page. Credit notes still print on their own page after the bill.
+
+## Phase 15 notes (owner: one khata per grahak, Dec 2026)
+
+- **Purana grahak sujhav (`components/PartyPick.jsx`):** in every form that takes a customer's name and mobile (naya bill / quotation, advance, nayi girvi, udhaar jodo, purana gold kharid, naya grahak), typing 3+ letters of a name or 4+ digits of a mobile lists up to 5 matching grahak (naam · mobile · gaon · baaki). "Yahi hain" fills name, mobile, pata, gaon (bill: GSTIN, PAN, state too). When the name and mobile match an old grahak exactly, a green line says "Purana grahak … Isi khate mein judega". ✕ hides the list for that search.
+- On "Naya grahak" an old mobile shows "Is mobile se pehle se khata hai" with "Khata kholo" (that form refuses a duplicate mobile anyway).
+- The server already keeps one khata per mobile number (`upsertParty`); the suggestions stop the same person being typed in under a second mobile or a different spelling. e2e checks the bill form.
+
 ## Deploy notes (Hostinger Business hosting)
 
 - Live site: `https://pirento-blank.online` (was the temporary `full-lightcoral-opossum-36.hostingersite.com`; Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.

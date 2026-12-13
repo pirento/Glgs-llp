@@ -1471,8 +1471,9 @@ body.has-overlay {
 .inv .amounts tr.mid td {
   font-weight: 700;
 }
+/* terms get the widest column so the list stays short */
 .inv .bottom {
-  grid-template-columns: 1.25fr 1fr 0.9fr;
+  grid-template-columns: 1fr 1.7fr 0.75fr;
 }
 .inv .bottom.two {
   grid-template-columns: 1fr 1fr;
@@ -1492,10 +1493,6 @@ body.has-overlay {
   padding-left: 16px;
   line-height: 1.45;
 }
-.inv .terms.big {
-  font-size: 12.5px;
-  line-height: 1.8;
-}
 .inv .signbox {
   text-align: center;
   display: flex;
@@ -1504,6 +1501,20 @@ body.has-overlay {
 .inv .signspace {
   flex: 1;
   min-height: 54px;
+}
+.inv .assure {
+  font-size: 10.5px;
+  margin: 6px 0 0;
+}
+/* Long bill (more than 8 lines): tighter rows and text */
+.inv.dense table.items td {
+  padding: 3px 5px;
+}
+.inv.dense table.items th {
+  padding: 4px 5px;
+}
+.inv.dense .cols > * {
+  padding: 6px 10px;
 }
 .inv .decl {
   font-size: 10px;
@@ -1688,7 +1699,7 @@ body.has-overlay {
   }
   @page {
     size: A4;
-    margin: 10mm;
+    margin: 8mm 10mm;
   }
   .inv {
     max-width: none;
@@ -1732,6 +1743,53 @@ body.has-overlay {
   .inv.page2 {
     break-before: page;
     margin-top: 0;
+  }
+  /* a bill that needs two pages breaks between item rows, never inside a row or a totals / signature box */
+  .inv table.items tr,
+  .inv .keep,
+  .inv .sum,
+  .inv .bottom,
+  .inv .assure,
+  .inv .decl {
+    break-inside: avoid;
+  }
+  /* print is tighter than the screen so a normal bill fits on one A4 page */
+  .inv table.items td {
+    padding: 3px 5px;
+  }
+  .inv table.items th {
+    padding: 4px 5px;
+  }
+  .inv .amounts table td {
+    padding: 2px 10px;
+  }
+  .inv .cols > * {
+    padding: 5px 10px;
+  }
+  .inv .terms {
+    line-height: 1.3;
+  }
+  .inv .signspace {
+    min-height: 40px;
+  }
+  .inv .words {
+    margin-bottom: 6px;
+  }
+  /* HUID on the item's own line in print: one line per item instead of two */
+  .inv td.item .sub {
+    display: inline;
+  }
+  .inv td.item .sub::before {
+    content: ' · ';
+  }
+  .inv.dense {
+    font-size: 10px;
+  }
+  .inv.dense table.items {
+    font-size: 9.5px;
+  }
+  .inv.dense table.items td {
+    padding: 1px 4px;
   }
   .doc .scroll {
     overflow: visible;

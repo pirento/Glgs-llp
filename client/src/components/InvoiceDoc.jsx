@@ -60,7 +60,8 @@ export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, c
     ) : null;
   return (
     <>
-      <article className="doc inv">
+      {/* Long bills print a little tighter so they stay on one page, or at most two. */}
+      <article className={`doc inv${L.length + c.oldLines.length > 8 ? ' dense' : ''}`}>
         {stamp}
         <DocHeader
           s={s}
@@ -154,7 +155,7 @@ export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, c
           <div className="unit">Weight gram mein · HM = hallmark charge</div>
         </div>
         {c.oldLines.length > 0 && (
-          <div className="box">
+          <div className="box keep">
             <div className="band">Purana gold / chandi (exchange)</div>
             <table className="items">
               <thead>
@@ -296,27 +297,13 @@ export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, c
           </div>
           <SignBox s={s} />
         </div>
+        {assurance.length > 0 && (
+          <p className="assure">
+            <b>Hamara Bharosa:</b> {assurance.join(' · ')}
+          </p>
+        )}
         <p className="decl">{s.bill.declaration}</p>
       </article>
-      {assurance.length > 0 && (
-        <article className="doc inv page2">
-          <DocHeader
-            s={s}
-            title="Hamara Bharosa"
-            pairs={[
-              ['Invoice No.', b.number],
-              ['Date', dmy(b.date)],
-            ]}
-          />
-          <div className="box" style={{ padding: '10px 14px' }}>
-            <ul className="terms big">
-              {assurance.map(t => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-          </div>
-        </article>
-      )}
       {cns.map(cn => (
         <CreditNoteDoc key={cn._id} b={b} cn={cn} s={s} />
       ))}

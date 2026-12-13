@@ -65,7 +65,7 @@ const FIELDS = {
       edit_days: 'Bill kitne din tak badal sakte ho (0 = kabhi bhi)',
       declaration: ['Declaration (bill par)', 'area'],
       terms: ['Terms and conditions (har line ek point)', 'area'],
-      assurance: ['Hamara bharosa / assurance (page 2; khaali chhodo to page 2 nahi chhapega)', 'area'],
+      assurance: ['Hamara bharosa / assurance (bill ke neeche ek line; khaali chhodo to nahi chhapega)', 'area'],
       whatsapp: [
         'Bill ka WhatsApp message ({name} {number} {date} {total} {paid} {balance} {upi_due} {status} {shop} {address}; jo khaali ho wo line nahi jaati)',
         'area',

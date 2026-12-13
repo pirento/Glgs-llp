@@ -105,6 +105,13 @@ Done:
 - **Dead code removed:** the old MySQL app (`services/`, `shared/`, root `test/`, `scripts/`, Docker files, old root `.env.example`), an unused validator middleware, zod, and a few unused helpers. Root `package.json` now only builds, starts and formats the new app; CI checks formatting too. `migrate-mysql` stays (owner decision).
 - **Checked:** server tests 51/51, browser e2e 19/19, every screen at 412 and 1280 px (no errors, no sideways scroll), overlap audit at 360–1280 px with tags included: no issues; lint 0 warnings; prettier clean.
 
+## Phase 14 notes (owner: invoice on one page, at most two, Dec 2026)
+
+- Every invoice printed at least 2 pages: "Hamara Bharosa" (assurance) always had its own page. It is now one line under the bill, above the declaration (Settings label updated).
+- Print is tighter than the screen: smaller cell padding, HUID on the item's own line, widest column for the terms, A4 margin 8 mm top/bottom (10 mm sides). Bills with more than 8 lines (items + old gold) use a compact layout (class `dense`).
+- A bill that needs two pages breaks between item rows, never inside a row, the old gold block, the totals, or the bank / terms / signature box; table headers repeat on page 2.
+- Measured (A4 PDF, with one old gold line and payments): 1–10 lines = 1 page, 11–50 lines = 2 pages. Only a bill with more than about 50 lines goes to 3 pages. Credit notes still print on their own page after the bill.
+
 ## Deploy notes (Hostinger Business hosting)
 
 - Live site: `https://pirento-blank.online` (was the temporary `full-lightcoral-opossum-36.hostingersite.com`; Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.

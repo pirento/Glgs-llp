@@ -36,8 +36,9 @@ export default function Girvi() {
             + Nayi girvi
           </button>
         )}
+        {isOwner && !S.girvi.allow_new && <BtnLink to="/settings#s-girvi-allow_new">+ Nayi girvi chalu karo (Settings)</BtnLink>}
       </Top>
-      {adding && <NewGirvi />}
+      {adding && <NewGirvi S={S} />}
       <div className="grid g4" style={{ marginBottom: 16 }}>
         <div className="kpi dark">
           <span>Chalu girvi (is list mein)</span>
@@ -123,7 +124,7 @@ export default function Girvi() {
   );
 }
 
-function NewGirvi() {
+function NewGirvi({ S }) {
   const nav = useNavigate();
   const [err, setErr] = useState('');
   const f = (name, label, props = {}) => (
@@ -155,7 +156,7 @@ function NewGirvi() {
         {f('gross', 'Gross g', { required: true, inputMode: 'decimal' })}
         {f('net', 'Net g', { inputMode: 'decimal' })}
         {f('principal', 'Kitna diya ₹', { required: true, inputMode: 'decimal' })}
-        {f('rate', 'Byaaj % mahina', { required: true, inputMode: 'decimal' })}
+        {f('rate', 'Byaaj % mahina', { required: true, inputMode: 'decimal', defaultValue: S.girvi.default_rate ? String(S.girvi.default_rate / 100) : '' })}
         <div>
           <label htmlFor="ng-mode">Kaise diya</label>
           <select id="ng-mode" name="mode">

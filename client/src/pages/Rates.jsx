@@ -1,10 +1,11 @@
 // Rate board: owner saves today's rates with an optional source/note. A jump of more than 10% asks for a reason.
-// Below: the rate history.
-import { useState } from 'react';
+// Typing 24K fills 22K / 18K / 14K from the % in Settings (they can still be changed). Below: the rate history (owner can delete a wrong entry).
+import { useRef, useState } from 'react';
 import { api } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
 import { useMe } from '../hooks/useMe.js';
-import { Err, Loader, Table, Top } from '../components/ui.jsx';
+import { Err, Loader, Table, Top, sureDelete } from '../components/ui.jsx';
+import { useSettings } from '../hooks/useSettings.js';
 import { GOLD_PURITIES, SILVER_PURITIES } from '../utils/calc.js';
 import { M, dt, formData, metalName } from '../utils/format.js';
 
@@ -14,8 +15,30 @@ export default function Rates() {
   const [unit, setUnit] = useState('g');
   const [needReason, setNeedReason] = useState(false);
   const [msg, setMsg] = useState(null);
+  const form = useRef(null);
+  const S = useSettings();
   if (error) return <Err error={error} />;
-  if (!d) return <Loader />;
+  if (!d || !S) return <Loader />;
+  // 24K typed: the other gold rates = 24K × Settings % (rounded to the rupee)
+  const auto = e => {
+    const r24 = Number(e.target.value);
+    if (!(r24 > 0)) return;
+    for (const [p, bp] of Object.entries(S.rate_auto || {})) {
+      const el = form.current?.elements[`gold.${p}`];
+      if (el && Number(bp) > 0) el.value = String(Math.round((r24 * Number(bp)) / 10000));
+    }
+  };
+  const delHist = async h => {
+    const word = sureDelete(`Rate entry ${metalName(h.metal)} ${h.purity} ₹${M(h.paise_per_g)}`);
+    if (!word) return;
+    try {
+      const r = await api.del('/rates/history/' + h._id, word);
+      setMsg({ ok: true, text: r.reverted ? 'Entry hata di; rate board pichhle rate par aa gaya' : 'Entry hata di' });
+      reload();
+    } catch (x) {
+      setMsg({ ok: false, text: x.message });
+    }
+  };
   const [{ rates }, hist] = d;
   const cur = (m, p) => rates.find(r => r.metal === m && r.purity === p);
   const val = (m, p) => {
@@ -44,13 +67,21 @@ export default function Rates() {
   const Row = ({ m, p }) => (
     <div>
       <label htmlFor={`r-${m}-${p}`}>{m === 'gold' ? p : p + ' touch'}</label>
-      <input id={`r-${m}-${p}`} name={`${m}.${p}`} inputMode="decimal" disabled={!isOwner} defaultValue={val(m, p)} key={unit + val(m, p)} />
+      <input
+        id={`r-${m}-${p}`}
+        name={`${m}.${p}`}
+        inputMode="decimal"
+        disabled={!isOwner}
+        defaultValue={val(m, p)}
+        key={unit + val(m, p)}
+        onInput={m === 'gold' && p === '24K' ? auto : undefined}
+      />
     </div>
   );
   return (
     <>
       <Top title="Rate board" />
-      <form className="card" onSubmit={save}>
+      <form className="card" onSubmit={save} ref={form}>
         <h2>
           <span className="tag gold">Gold</span> ₹ per gram
         </h2>
@@ -71,7 +102,13 @@ export default function Rates() {
             <Row key={p} m="silver" p={p} />
           ))}
         </div>
-        <p style={{ color: 'var(--muted)' }}>Purane gold ki value 24K rate se, purani chandi ki 999 rate se nikalti hai.</p>
+        <p style={{ color: 'var(--muted)' }}>
+          24K likhte hi{' '}
+          {Object.entries(S.rate_auto || {})
+            .map(([p, bp]) => `${p} = ${Number(bp) / 100}%`)
+            .join(', ')}{' '}
+          apne aap bhar jaata hai (Settings mein % badlo). Purane gold ki value 24K rate se, purani chandi ki 999 rate se nikalti hai.
+        </p>
         {isOwner ? (
           <>
             <div className="grid g3">
@@ -100,7 +137,7 @@ export default function Rates() {
       </form>
       <section className="card">
         <h2>Rate history</h2>
-        <Table cols={['Kab', 'Metal', 'Pehle', 'Naya', 'Kahan se / note', 'Kisne']} num={[2, 3]}>
+        <Table cols={['Kab', 'Metal', 'Pehle', 'Naya', 'Kahan se / note', 'Kisne', '']} num={[2, 3]}>
           {hist.map(h => (
             <tr key={h._id}>
               <td>{dt(h.created_at)}</td>
@@ -111,6 +148,13 @@ export default function Rates() {
               <td className="n">₹{M(h.paise_per_g)}</td>
               <td>{[h.source, h.note, h.reason && `Kaaran: ${h.reason}`].filter(Boolean).join(' · ')}</td>
               <td>{h.user_id?.name || ''}</td>
+              <td>
+                {isOwner && (
+                  <button type="button" className="btn small danger" onClick={() => delHist(h)}>
+                    Delete
+                  </button>
+                )}
+              </td>
             </tr>
           ))}
         </Table>

@@ -9,10 +9,13 @@ import { useMe } from '../hooks/useMe.js';
 import { useSettings, udhaarChanged } from '../hooks/useSettings.js';
 import { Err, Loader, Table, WaButton, sureDelete } from './ui.jsx';
 import DocHeader from './DocHeader.jsx';
-import { NEXT, RemindButton, vaadaText } from './udhaar.jsx';
+import { NEXT, RemindButton, vaadaText, UdhaarAddForm } from './udhaar.jsx';
+import { UdhaarDoc } from './Receipt.jsx';
+import { usePrintMode } from '../hooks/usePrintMode.js';
 import { AdvTag, AdvLeft, advFix } from './advance.jsx';
 import { M, W, dmy, today, initials, formData, MODES, MODE_NAME, rs, toPaise } from '../utils/format.js';
 
+export const PARTY_KIND = { customer: 'Grahak', party: 'Party (vyapari)', karigar: 'Karigar' };
 const PTABS = { open: 'Khule bill', bills: 'Sab bill', jama: 'Jama / payment', khata: 'Khata', adv: 'Advance / rate fix', diary: 'Diary' };
 const JAMA_KIND = { payment: 'Khata jama', bill_paid: 'Bill ke saath', advance: 'Advance' };
 const BILL_STATUS = { cancelled: ['Cancel', 'bad'], returned: ['Wapsi', 'bad'], converted: ['Invoice bani', 'ok'] };
@@ -35,6 +38,7 @@ export default function Profile({ id, openJama = false, backTo }) {
   const [box, setBox] = useState(openJama ? { kind: 'jama' } : null);
   const [msg, setMsg] = useState('');
   const [range, setRange] = useState({ from: '', to: '' }); // statement period; empty = whole khata
+  const { thermal, setThermal } = usePrintMode();
   useEffect(() => setMsg(''), [id]);
   if (error) return <Err error={error} />;
   if (!data || !S) return <Loader />;
@@ -69,6 +73,16 @@ export default function Profile({ id, openJama = false, backTo }) {
     try {
       await api.del('/payments/' + l.payment_id, word);
       await done('Payment hata diya');
+    } catch (x) {
+      alert(x.message);
+    }
+  };
+  const delOpening = async b => {
+    const word = sureDelete(`Udhaar ${b.number} (₹${M(b.udhaar)})`);
+    if (!word) return;
+    try {
+      await api.del('/udhaar/entry/' + b.id, word);
+      await done('Udhaar entry hata di');
     } catch (x) {
       alert(x.message);
     }
@@ -156,6 +170,9 @@ export default function Profile({ id, openJama = false, backTo }) {
               <button className="btn" onClick={() => nav('/advances/new', { state: { prefill: { name: p.name, mobile: p.mobile, address: p.address } } })}>
                 + Advance / rate fix
               </button>
+              <button className="btn" onClick={() => setBox({ kind: 'udhaar' })}>
+                + Udhaar jodo
+              </button>
             </>
           )}
           {u && u.balance > 0 ? (
@@ -177,6 +194,24 @@ export default function Profile({ id, openJama = false, backTo }) {
           >
             Statement print
           </button>
+          {d.openBills.length > 0 &&
+            [
+              [false, 'Udhaar print'],
+              [true, 'Udhaar 80mm'],
+            ].map(([th, label]) => (
+              <button
+                key={label}
+                className="btn"
+                onClick={() => {
+                  setTab('open');
+                  setThermal(th);
+                  addEventListener('afterprint', () => setThermal(false), { once: true });
+                  setTimeout(() => print(), 80);
+                }}
+              >
+                {label}
+              </button>
+            ))}
           {canWrite && (
             <button className="btn" onClick={() => setBox({ kind: 'notes' })}>
               Notes
@@ -205,6 +240,7 @@ export default function Profile({ id, openJama = false, backTo }) {
       )}
       <div className="noprint">
         {box?.kind === 'jama' && <JamaForm p={p} d={d} net={net} billId={box.bill} onDone={done} onClose={() => setBox(null)} />}
+        {box?.kind === 'udhaar' && <UdhaarAddForm party={p} onDone={() => done('Udhaar jud gaya')} onClose={() => setBox(null)} />}
         {box?.kind === 'pay' && <PayEdit l={box.l} pay={payOf(box.l)} d={d} onDone={done} onClose={() => setBox(null)} />}
         {box?.kind === 'edit' && (
           <SmallForm
@@ -218,6 +254,7 @@ export default function Profile({ id, openJama = false, backTo }) {
                 ['name', 'Naam'],
                 ['mobile', 'Mobile'],
                 ['address', 'Pata'],
+                ['village', 'Gaon'],
                 ['gstin', 'GSTIN'],
                 ['pan', 'PAN'],
                 ['state_code', 'State code'],
@@ -227,6 +264,16 @@ export default function Profile({ id, openJama = false, backTo }) {
                   <input id={`pe-${k}`} name={k} defaultValue={p[k]} />
                 </div>
               ))}
+              <div>
+                <label htmlFor="pe-kind">Type</label>
+                <select id="pe-kind" name="kind" defaultValue={p.kind || 'customer'}>
+                  {Object.entries(PARTY_KIND).map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </SmallForm>
         )}
@@ -275,31 +322,52 @@ export default function Profile({ id, openJama = false, backTo }) {
       </div>
       <div className={`ppanel ${curTab === 'diary' ? '' : 'card'}`} role="tabpanel">
         {curTab === 'open' && (
-          <Table cols={['Bill', 'Date', 'Due', 'Udhaar', 'Abhi baaki', '']} num={[3, 4]} empty="Koi khula bill nahi">
-            {d.openBills.map(b => (
-              <tr key={b.id}>
-                <td>
-                  <Link to={`/bills/${b.id}`}>{b.number}</Link>
-                </td>
-                <td>{dmy(b.date)}</td>
-                <td>
-                  {dmy(b.due_date)}
-                  {b.due_date && String(b.due_date).slice(0, 10) < today() && <span className="tag bad"> Overdue</span>}
-                </td>
-                <td className="n">{M(b.udhaar)}</td>
-                <td className="n">
-                  <b>{M(b.open_amount)}</b>
-                </td>
-                <td>
-                  {canWrite && (
-                    <button className="btn small primary" onClick={() => setBox({ kind: 'jama', bill: b.id })}>
-                      Is bill par jama
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </Table>
+          <div className="print-only">
+            <UdhaarDoc p={p} items={d.openBills} net={net} s={S} thermal={thermal} />
+          </div>
+        )}
+        {curTab === 'open' && (
+          <div className="noprint">
+            <Table cols={['Bill', 'Date', 'Due', 'Udhaar', 'Abhi baaki', '']} num={[3, 4]} empty="Koi khula bill nahi">
+              {d.openBills.map(b => (
+                <tr key={b.id}>
+                  <td>
+                    {b.kind === 'opening' ? (
+                      <>
+                        {b.number} <span className="tag">purana udhaar</span>
+                        {b.note && <div className="muted">{b.note}</div>}
+                      </>
+                    ) : (
+                      <Link to={`/bills/${b.id}`}>{b.number}</Link>
+                    )}
+                  </td>
+                  <td>{dmy(b.date)}</td>
+                  <td>
+                    {dmy(b.due_date)}
+                    {b.due_date && String(b.due_date).slice(0, 10) < today() && <span className="tag bad"> Overdue</span>}
+                  </td>
+                  <td className="n">{M(b.udhaar)}</td>
+                  <td className="n">
+                    <b>{M(b.open_amount)}</b>
+                  </td>
+                  <td>
+                    <span className="toolbar">
+                      {canWrite && (
+                        <button className="btn small primary" onClick={() => setBox({ kind: 'jama', bill: b.id })}>
+                          Is par jama
+                        </button>
+                      )}
+                      {isOwner && b.kind === 'opening' && b.open_amount === b.udhaar && (
+                        <button className="btn small danger" onClick={() => delOpening(b)}>
+                          Hatao
+                        </button>
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
         )}
         {curTab === 'bills' && (
           <Table cols={['Bill / quotation', 'Date', 'Total', 'Udhaar', 'Haalat']} num={[2, 3]} empty="Abhi koi bill nahi">

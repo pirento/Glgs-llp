@@ -80,6 +80,13 @@ await step('rates', async () => {
   await page.click('form button.btn.primary');
   await page.waitForTimeout(500);
 });
+await step('rate board: 24K fills 22K / 18K / 14K', async () => {
+  await page.goto(B + '/rates');
+  await page.fill('input[name="gold.24K"]', '13000');
+  const v = await page.inputValue('input[name="gold.22K"]');
+  if (v !== '11908') throw new Error('22K = ' + v);
+  if ((await page.inputValue('input[name="gold.14K"]')) !== '7605') throw new Error('14K not filled');
+});
 let billUrl;
 await step('bill with udhaar', async () => {
   await page.goto(B + '/new/invoice');
@@ -137,6 +144,48 @@ await step('part return of one line', async () => {
   await page.waitForSelector('text=KUCH SAAMAAN WAPAS');
   await page.waitForSelector('a:has-text("CN/")');
   if (!(await page.locator('.doc').last().innerText()).includes('se ye saamaan wapas liya gaya')) throw new Error('credit note lines missing');
+});
+await step('thermal 80mm receipt for the bill', async () => {
+  await page.goto(billUrl);
+  await click('80mm thermal');
+  const t = await page.locator('.rcpt').innerText();
+  if (!t.includes('TAX INVOICE') || !t.includes('Baaki')) throw new Error('receipt text');
+  if (!(await page.evaluate(() => [...document.querySelectorAll('style')].some(x => x.textContent.includes('80mm'))))) throw new Error('no 80mm page');
+});
+await step('udhaar by hand, jama pays it, 80mm udhaar print', async () => {
+  await page.goto(B + '/udhaar');
+  await click('+ Udhaar jodo');
+  await page.fill('#ua-name', 'Mohan Lal');
+  await page.fill('#ua-mobile', '9812345670');
+  await page.fill('#ua-village', 'Rampur');
+  await page.fill('#ua-amount', '5000');
+  await page.fill('#ua-bill_no', 'P-7');
+  await click('Udhaar save karo');
+  await page.waitForURL(/\/udhaar\/[0-9a-f]{24}/);
+  await page.waitForSelector('text=purana udhaar');
+  await click('Jama karo');
+  await page.fill('#ja', '2000');
+  await page.locator('form:has(#ja) button.btn.primary').click();
+  await page.waitForSelector('text=ab baaki ₹3,000.00');
+  await page.evaluate(() => (window.print = () => {}));
+  await click('Udhaar 80mm');
+  const t = await page.locator('.rcpt').textContent();
+  if (!t.includes('P-7') || !t.includes('KUL UDHAAR') || !t.includes('3,000.00')) throw new Error('udhaar receipt');
+});
+await step('party filters: gaon and udhaar baaki', async () => {
+  await page.goto(B + '/parties?village=Rampur&has=udhaar');
+  await page.waitForSelector('td a:has-text("Mohan Lal")');
+  if ((await page.locator('tbody tr').count()) !== 1) throw new Error('filter not applied');
+});
+await step('one New button: bill or quotation inside; menu collapse; light / dark', async () => {
+  await page.goto(B + '/new/invoice');
+  await page.locator('label.pill:has-text("Quotation")').click();
+  await page.waitForSelector('h1:has-text("Nayi quotation")');
+  await click('« Menu chhota karo');
+  await page.waitForSelector('.shell.small');
+  await page.locator('.collapse-btn').click();
+  await page.locator('button:has-text("Rang:")').click();
+  if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== 'light') throw new Error('theme');
 });
 await step('karigar fine weight', async () => {
   await page.goto(B + '/karigars');

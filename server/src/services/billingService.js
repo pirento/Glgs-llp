@@ -112,8 +112,16 @@ async function checkBill(body, user, kind, exceptInvoice) {
     const disc = calc.lines.reduce((s, l) => s + l.discount, 0);
     if (disc > settings.rules.staff_discount_limit) throw bad(`Staff ${rs(settings.rules.staff_discount_limit)} se zyada discount nahi de sakta`, 403);
   }
-  if (kind === 'invoice' && calc.total > settings.rules.pan_limit && !cust.pan)
-    throw bad(`${rs(settings.rules.pan_limit)} se bade bill par customer ka PAN zaroori hai`);
+  if (kind === 'invoice' && !cust.pan) {
+    const byBill = settings.rules.pan_basis === 'bill',
+      cash = calc.payments.filter(p => p.mode === 'cash').reduce((s, p) => s + p.amount, 0);
+    if ((byBill ? calc.total : cash) > settings.rules.pan_limit)
+      throw bad(
+        byBill
+          ? `${rs(settings.rules.pan_limit)} se bade bill par customer ka PAN zaroori hai`
+          : `${rs(settings.rules.pan_limit)} se zyada cash par customer ka PAN zaroori hai`,
+      );
+  }
   if (kind === 'invoice' && calc.udhaar > 0 && (!cust.name || !cust.mobile)) throw bad('Udhaar ke liye party ka naam aur mobile zaroori hai');
   const data = {
     input: {

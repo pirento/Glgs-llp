@@ -7,6 +7,10 @@ import App from './app/App.jsx';
 import './styles/style.css';
 import './styles/extra.css';
 
+// Colours chosen on this device (menu → Rang); none = follow the phone / computer setting.
+const theme = localStorage.getItem('theme');
+if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <Provider store={store}>

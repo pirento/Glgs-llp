@@ -1,5 +1,5 @@
 // Stock register: pieces in the shop / on approval / sold / out, totals by purity, add / edit, approval,
-// labels, camera QR scan, and the movement history of one piece (/stock/:id).
+// labels, and the movement history of one piece (/stock/:id).
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, download } from '../services/api.js';
@@ -8,7 +8,6 @@ import { useMe } from '../hooks/useMe.js';
 import { useSettings } from '../hooks/useSettings.js';
 import { useQueryForm } from '../hooks/useQueryForm.js';
 import { Err, Loader, Table, Top, WaButton, sureDelete } from '../components/ui.jsx';
-import QrScan from '../components/QrScan.jsx';
 import { GOLD_PURITIES, SILVER_PURITIES } from '../utils/calc.js';
 import { W, dmy, dt, daysSince, formData } from '../utils/format.js';
 
@@ -32,14 +31,13 @@ export default function Stock() {
   const nav = useNavigate();
   const { isOwner, canWrite } = useMe();
   const S = useSettings();
-  const { params, key, submit, set } = useQueryForm();
+  const { params, key, submit } = useQueryForm();
   const status = params.status || 'in';
   const { data, error, reload } = useLoad(() => api.get('/stock', { status, q: params.q }), [key]);
   const hist = useLoad(() => (id ? api.get('/stock/movements', { stock_id: id }) : Promise.resolve(null)), [id]);
   const [editing, setEditing] = useState(null);
   const [metal, setMetal] = useState('gold');
   const [appr, setAppr] = useState(null);
-  const [scan, setScan] = useState(false);
   const [msg, setMsg] = useState('');
   if (error) return <Err error={error} />;
   if (!data || !S) return <Loader />;
@@ -75,22 +73,10 @@ export default function Stock() {
   return (
     <>
       <Top title="Stock register">
-        <button className="btn" onClick={() => setScan(s => !s)}>
-          📷 QR scan
-        </button>
         <button className="btn" onClick={() => download('/reports/stock', { format: 'csv', status }).catch(x => alert(x.message))}>
           Excel
         </button>
       </Top>
-      {scan && (
-        <QrScan
-          onClose={() => setScan(false)}
-          onResult={code => {
-            setScan(false);
-            set({ q: code, status: '' });
-          }}
-        />
-      )}
       {id && (
         <div className="card">
           <h2>

@@ -142,8 +142,17 @@ describe('bill, udhaar, payment allocation, edit, cancel, return', () => {
     expect(r.status).toBe(400);
     expect(r.body.error.message).toMatch(/269ST/);
   });
-  test('PAN needed above ₹2 lakh; staff discount limit', async () => {
-    expect((await staff('post', '/invoices', { lines: [{ ...haar, gross: '20.000' }], customer: ram })).body.error.message).toMatch(/PAN/);
+  test('PAN needed above the limit (cash by default, or bill total); staff discount limit', async () => {
+    data(await owner('put', '/settings', { rules: { pan_limit: 1000000 } })); // ₹10,000
+    const big = { lines: [{ ...haar, gross: '20.000' }], customer: ram };
+    expect((await staff('post', '/invoices', { ...big, payments: [{ mode: 'cash', amount: '15000' }] })).body.error.message).toMatch(
+      /cash par customer ka PAN/,
+    );
+    data(await owner('put', '/settings', { rules: { pan_basis: 'bill' } }));
+    expect((await staff('post', '/invoices', { ...big, payments: [{ mode: 'upi', amount: '15000' }] })).body.error.message).toMatch(
+      /bade bill par customer ka PAN/,
+    );
+    data(await owner('put', '/settings', { rules: { pan_limit: 20000000, pan_basis: 'cash' } }));
     expect((await staff('post', '/invoices', { lines: [{ ...haar, discount: '5000' }], customer: ram })).status).toBe(403);
   });
 });
@@ -303,6 +312,63 @@ describe('udhaar diary, girvi, karigar, import', () => {
     const kk = data(await staff('get', `/karigars/${k.id}`));
     expect(kk.balance.gold_mg).toBe(9950 - 9618 - 300);
     expect(kk.balance.money).toBe(200000);
+  });
+});
+
+describe('owner issue list: hand udhaar, jama on old udhaar, rate history delete, party filters', () => {
+  const shyam = { name: 'Shyam Lal', mobile: '9811122233', address: 'Rampur, Basti', village: 'Rampur' };
+  let pid, e1, e2;
+  test('udhaar added by hand is an open item; jama goes oldest first and lowers each one', async () => {
+    const today = todayIST();
+    e1 = data(await staff('post', '/udhaar', { ...shyam, amount: '3000', date: addDays(today, -40), bill_no: 'R-11' }));
+    pid = e1.party_id;
+    e2 = data(await staff('post', '/udhaar', { party_id: pid, amount: '2000', date: addDays(today, -10), bill_no: 'R-12' }));
+    expect((await staff('post', '/udhaar', { party_id: pid, amount: '100', date: addDays(today, 1) })).status).toBe(400);
+    expect((await ca('post', '/udhaar', { party_id: pid, amount: '100' })).status).toBe(403);
+    let open = data(await owner('get', `/parties/${pid}`)).openBills;
+    expect(open.map(b => [b.kind, b.number, b.open_amount])).toEqual([
+      ['opening', 'R-11', 300000],
+      ['opening', 'R-12', 200000],
+    ]);
+    const p = data(await staff('post', '/payments', { party_id: pid, mode: 'upi', amount: '3500', auto_allocate: true }));
+    expect(p.allocations.map(a => [a.number, a.amount])).toEqual([
+      ['R-11', 300000],
+      ['R-12', 50000],
+    ]);
+    open = data(await owner('get', `/parties/${pid}`)).openBills;
+    expect(open.map(b => [b.number, b.open_amount])).toEqual([['R-12', 150000]]);
+    // choose the entry by hand
+    data(await staff('post', '/payments', { party_id: pid, mode: 'cash', amount: '500', invoice_id: e2.id }));
+    expect(data(await owner('get', `/parties/${pid}`)).openBills[0].open_amount).toBe(100000);
+    expect(await balance(pid)).toBe(100000);
+    // an entry with jama cannot be deleted; a fresh one can (owner, DELETE typed)
+    expect((await owner('delete', `/udhaar/entry/${e1.id}`, { confirm: 'DELETE' })).status).toBe(400);
+    const e3 = data(await staff('post', '/udhaar', { party_id: pid, amount: '50' }));
+    expect((await staff('delete', `/udhaar/entry/${e3.id}`, { confirm: 'DELETE' })).status).toBe(403);
+    data(await owner('delete', `/udhaar/entry/${e3.id}`, { confirm: 'DELETE' }));
+    expect(await balance(pid)).toBe(100000);
+  });
+  test('party list filters: gaon, type, udhaar baaki, search by pata', async () => {
+    const byVillage = await owner('get', '/parties?village=rampur');
+    expect(byVillage.body.data.map(p => p.name)).toEqual(['Shyam Lal']);
+    expect(byVillage.body.meta.villages).toContain('Rampur');
+    expect((await owner('get', '/parties?has=udhaar')).body.data.some(p => p.id === pid)).toBe(true);
+    expect((await owner('get', '/parties?kind=karigar')).body.data.some(p => p.id === pid)).toBe(false);
+    expect((await owner('get', '/parties?kind=customer')).body.data.some(p => p.id === pid)).toBe(true);
+    expect((await owner('get', '/parties?q=Rampur')).body.data.some(p => p.id === pid)).toBe(true);
+    data(await owner('patch', `/parties/${pid}`, { name: shyam.name, mobile: shyam.mobile, kind: 'karigar' }));
+    expect((await owner('get', '/parties?kind=karigar')).body.data.map(p => p.id)).toEqual([pid]);
+  });
+  test('rate history: owner deletes a wrong latest entry and the board goes back', async () => {
+    data(await owner('put', '/rates', { gold: { '18K': '8000' } }));
+    data(await owner('put', '/rates', { gold: { '18K': '8100' } }));
+    const [wrong] = data(await owner('get', '/rates/history?metal=gold&purity=18K'));
+    expect(wrong.paise_per_g).toBe(810000);
+    expect((await staff('delete', `/rates/history/${wrong._id}`, { confirm: 'DELETE' })).status).toBe(403);
+    expect((await owner('delete', `/rates/history/${wrong._id}`, {})).status).toBe(400);
+    expect(data(await owner('delete', `/rates/history/${wrong._id}`, { confirm: 'DELETE' })).reverted).toBe(true);
+    const board = data(await owner('get', '/rates')).rates.find(r => r.metal === 'gold' && r.purity === '18K');
+    expect(board.paise_per_g).toBe(800000);
   });
 });
 

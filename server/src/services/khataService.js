@@ -9,46 +9,53 @@ import { withTx } from '../utils/tx.js';
 import { getSettings } from './settingsService.js';
 import { nextNumber } from './counterService.js';
 import { audit } from './auditService.js';
-import { openBills, cashToday } from './partyService.js';
+import { openBills, cashToday, upsertParty } from './partyService.js';
 
 const oid = id => new mongoose.Types.ObjectId(String(id));
 const rs = p => `₹${(p / 100).toFixed(2)}`;
 
 // allocations: [{ invoice_id, amount }] typed by the user, or auto: oldest open bills first.
+// Where a jama goes: bills and old udhaar entries (openBills), oldest first (auto) or as chosen.
+const target = x => (x.kind === 'opening' ? { opening_id: x._id } : { invoice_id: x._id });
 async function allocate(session, partyId, amount, b, exceptPayment) {
   const open = await openBills(partyId, session);
   if (exceptPayment) {
     // when editing, the payment's own earlier parts count as still open
-    const own = await LedgerEntry.find({ payment_id: exceptPayment, invoice_id: { $ne: null } })
+    const own = await LedgerEntry.find({ payment_id: exceptPayment, $or: [{ invoice_id: { $ne: null } }, { opening_id: { $ne: null } }] })
       .session(session)
       .lean();
     for (const o of own) {
-      const bill = open.find(x => String(x._id) === String(o.invoice_id));
+      const bill = open.find(x => String(x._id) === String(o.invoice_id || o.opening_id));
       if (bill) bill.open_amount += o.credit;
-      else {
+      else if (o.invoice_id) {
         const inv = await Invoice.findById(o.invoice_id, 'number date due_date udhaar status').session(session).lean();
-        if (inv?.status === 'active') open.push({ ...inv, id: String(inv._id), open_amount: o.credit });
+        if (inv?.status === 'active') open.push({ ...inv, kind: 'bill', id: String(inv._id), open_amount: o.credit });
+      } else {
+        const old = await LedgerEntry.findById(o.opening_id, 'date ref_no due_date debit').session(session).lean();
+        if (old) open.push({ _id: old._id, kind: 'opening', number: old.ref_no || 'Purana udhaar', date: old.date, open_amount: o.credit });
       }
     }
   }
   let list = [];
   if (b.auto_allocate) {
     let left = amount;
-    for (const x of open.sort((p, q) => p.date.localeCompare(q.date))) {
+    for (const x of open.sort((p, q) => String(p.date).localeCompare(String(q.date)))) {
       if (left <= 0) break;
       const a = Math.min(left, x.open_amount);
-      list.push({ invoice_id: x._id, number: x.number, amount: a });
+      list.push({ ...target(x), number: x.number, amount: a });
       left -= a;
     }
   } else {
     const req = b.allocations?.length ? b.allocations : b.invoice_id ? [{ invoice_id: b.invoice_id, amount: b.amount }] : [];
     for (const a of req) {
-      const x = open.find(o => String(o._id) === String(a.invoice_id));
+      // the client sends the id of a bill or of an old udhaar entry
+      const want = String(a.invoice_id || a.opening_id || a.id);
+      const x = open.find(o => String(o._id) === want);
       const amt = toPaise(a.amount);
       if (!x) throw bad('Is bill par koi udhaar baaki nahi');
       if (!(amt > 0) || amt > x.open_amount) throw bad(`Bill ${x.number}: amount baaki (${rs(x.open_amount)}) se zyada hai`);
-      if (list.some(l => String(l.invoice_id) === String(x._id))) throw bad(`Bill ${x.number} do baar chuna hai`);
-      list.push({ invoice_id: x._id, number: x.number, amount: amt });
+      if (list.some(l => String(l.invoice_id || l.opening_id) === String(x._id))) throw bad(`Bill ${x.number} do baar chuna hai`);
+      list.push({ ...target(x), number: x.number, amount: amt });
     }
   }
   if (list.reduce((s, a) => s + a.amount, 0) > amount) throw bad('Bills mein baanta gaya paisa payment se zyada hai');
@@ -59,7 +66,13 @@ async function writeLedger(session, pay, allocations) {
   const note = `${pay.mode}${pay.reference ? ' · ' + pay.reference : ''}${pay.note ? ' · ' + pay.note : ''}`;
   const base = { date: pay.date, party_id: pay.party_id, ref_type: 'payment', ref_no: pay.number, payment_id: pay._id, note, user_id: pay.user_id };
   if (pay.direction === 'out') return LedgerEntry.create([{ ...base, debit: pay.amount }], { session });
-  const rows = allocations.map(a => ({ ...base, invoice_id: a.invoice_id, credit: a.amount, note: `${note} · bill ${a.number}` }));
+  const rows = allocations.map(a => ({
+    ...base,
+    invoice_id: a.invoice_id || null,
+    opening_id: a.opening_id || null,
+    credit: a.amount,
+    note: `${note} · bill ${a.number}`,
+  }));
   const rest = pay.amount - allocations.reduce((s, a) => s + a.amount, 0);
   if (rest > 0) rows.push({ ...base, credit: rest });
   await LedgerEntry.create(rows, { session, ordered: true });
@@ -297,4 +310,46 @@ export async function addFollowup(user, partyId, b) {
   const f = await UdhaarFollowup.create({ party_id: p._id, date: today, kind, promise_date, promise_amount, note, user_id: user.id });
   await audit(user, 'udhaar_' + kind, 'party', p._id, { promise_date, promise_amount, note });
   return { id: String(f._id) };
+}
+
+// Udhaar written by hand (old bills from the register): one 'opening' khata entry, paid off by jama like a bill.
+export async function addOpening(user, b) {
+  const amount = toPaise(b.amount),
+    date = b.date || todayIST();
+  if (!(amount > 0)) throw bad('Udhaar ka amount sahi bharo');
+  if (!DATE.test(date) || date > todayIST()) throw bad('Date galat hai (aage ki date nahi chalegi)');
+  const due = b.due_date || addDays(date, Number((await getSettings()).udhaar.due_days) || 30);
+  if (!DATE.test(due)) throw bad('Due date galat hai');
+  return withTx(async session => {
+    const partyId = b.party_id ? oid(b.party_id) : await upsertParty({ name: b.name, mobile: b.mobile, address: b.address, village: b.village }, session);
+    if (!(await Party.exists({ _id: partyId }).session(session))) throw bad('Party nahi mili');
+    const [e] = await LedgerEntry.create(
+      [
+        {
+          date,
+          party_id: partyId,
+          ref_type: 'opening',
+          ref_no: str(b.bill_no, 40),
+          debit: amount,
+          due_date: due,
+          note: str(b.note, 200) || 'Udhaar (haath se likha)',
+          user_id: user.id,
+        },
+      ],
+      { session },
+    );
+    await audit(user, 'udhaar_add', 'party', partyId, { amount, date, due_date: due, bill_no: e.ref_no, note: e.note }, session);
+    return { id: String(e._id), party_id: String(partyId) };
+  });
+}
+// Owner: remove a hand-written udhaar entry that has no jama against it yet.
+export async function deleteOpening(user, id) {
+  await withTx(async session => {
+    const e = await LedgerEntry.findById(id).session(session).lean();
+    if (!e || e.ref_type !== 'opening') throw notFoundErr('Udhaar entry');
+    if (e.import_batch) throw bad('Import ka udhaar Import page se (usi din) wapas hota hai');
+    if (await LedgerEntry.exists({ opening_id: e._id }).session(session)) throw bad('Is udhaar par jama ho chuka hai; pehle wo payment hatao');
+    await LedgerEntry.deleteOne({ _id: e._id }, { session });
+    await audit(user, 'udhaar_delete', 'party', e.party_id, { deleted: e }, session);
+  });
 }

@@ -7,6 +7,7 @@ import { useLoad } from '../hooks/useLoad.js';
 import { useMe } from '../hooks/useMe.js';
 import { Err, Loader, Top, WaButton, sureDelete } from '../components/ui.jsx';
 import InvoiceDoc, { COPIES } from '../components/InvoiceDoc.jsx';
+import { ThermalBill } from '../components/Receipt.jsx';
 import { M, W, dmy, dt, fill, formData, MODE_NAME } from '../utils/format.js';
 import { usePrintMode } from '../hooks/usePrintMode.js';
 
@@ -35,6 +36,9 @@ export default function BillView() {
     paid: M(b.payable - open),
     balance: M(isInv ? open : b.payable),
     upi: s.upi.id || '',
+    upi_due: isInv && open > 0 ? s.upi.id || '' : '',
+    status: !isInv ? '' : open > 0 ? `Shesh ₹${M(open)} jald jama karein.` : 'Aapka poora bhugtan prapt ho gaya hai. Dhanyavaad!',
+    address: s.shop.address || '',
   });
   const submit = fn => async e => {
     e.preventDefault();
@@ -274,7 +278,11 @@ export default function BillView() {
           </form>
         )}
       </div>
-      <InvoiceDoc b={b} payments={payments} open={open} qr={qr} words={words} s={s} cns={cns} copy={copy} />
+      {thermal ? (
+        <ThermalBill b={b} payments={payments} open={open} qr={qr} words={words} s={s} copy={copy} />
+      ) : (
+        <InvoiceDoc b={b} payments={payments} open={open} qr={qr} words={words} s={s} cns={cns} copy={copy} />
+      )}
     </>
   );
 }

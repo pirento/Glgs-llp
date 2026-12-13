@@ -1,5 +1,5 @@
 // Owner: all shop settings in one form, built from FIELDS. Saved values are typed like the current ones (number / yes-no / text).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
 import { refreshSettings } from '../hooks/useSettings.js';
@@ -66,7 +66,10 @@ const FIELDS = {
       declaration: ['Declaration (bill par)', 'area'],
       terms: ['Terms and conditions (har line ek point)', 'area'],
       assurance: ['Hamara bharosa / assurance (page 2; khaali chhodo to page 2 nahi chhapega)', 'area'],
-      whatsapp: ['Bill ka WhatsApp message ({name} {number} {date} {total} {paid} {balance} {upi} {shop})', 'area'],
+      whatsapp: [
+        'Bill ka WhatsApp message ({name} {number} {date} {total} {paid} {balance} {upi_due} {status} {shop} {address}; jo khaali ho wo line nahi jaati)',
+        'area',
+      ],
     },
   ],
   udhaar: [
@@ -82,6 +85,7 @@ const FIELDS = {
     'Girvi byaaj',
     {
       allow_new: ['Nayi girvi rakh sakte hain (license ho tabhi)', YN],
+      default_rate: ['Byaaj % mahina (nayi girvi ke form mein pehle se; 0 = har baar likho)', 'pct'],
       method: [
         'Byaaj ka tareeka',
         [
@@ -99,10 +103,18 @@ const FIELDS = {
     'Niyam (CA se confirm karke)',
     {
       cash_limit: ['Cash limit ₹ (ek aadmi, ek din; is se kam lena)', 'money'],
-      pan_limit: ['Is ₹ se bade bill par PAN zaroori', 'money'],
+      pan_limit: ['PAN limit ₹ (is se zyada par PAN zaroori)', 'money'],
+      pan_basis: [
+        'PAN kab maange',
+        [
+          ['cash', 'Jab bill mein cash is limit se zyada ho'],
+          ['bill', 'Jab bill ka total is limit se zyada ho'],
+        ],
+      ],
       staff_discount_limit: ['Staff ka max discount ₹ per bill', 'money'],
     },
   ],
+  rate_auto: ['Rate board: 24K se baaki karat (24K rate ka %)', { '22K': ['22K %', 'pct'], '18K': ['18K %', 'pct'], '14K': ['14K %', 'pct'] }],
   security: [
     'Login suraksha',
     {
@@ -126,6 +138,10 @@ const labelOf = def => (Array.isArray(def) ? def[0] : def);
 export default function Settings() {
   const { data: s, error } = useLoad(() => api.get('/settings'), []);
   const [msg, setMsg] = useState(null);
+  // /settings#s-girvi-allow_new: jump to that field
+  useEffect(() => {
+    if (s && location.hash) document.getElementById(location.hash.slice(1))?.focus();
+  }, [s]);
   if (error) return <Err error={error} />;
   if (!s) return <Loader />;
   const save = async e => {
@@ -169,7 +185,7 @@ export default function Settings() {
                     {type === 'money' || type === 'pct' ? (
                       <input id={id} name={name} inputMode="decimal" defaultValue={String(Number(v) / 100)} />
                     ) : type === 'area' ? (
-                      <textarea id={id} name={name} rows={f === 'address' ? 2 : 5} defaultValue={v} />
+                      <textarea id={id} name={name} rows={f === 'address' ? 2 : /whatsapp|reminder/.test(f) ? 12 : 5} defaultValue={v} />
                     ) : Array.isArray(type) ? (
                       <select id={id} name={name} defaultValue={String(v)}>
                         {type.map(([o, l]) => (

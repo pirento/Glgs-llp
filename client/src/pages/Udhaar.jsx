@@ -8,7 +8,7 @@ import { useMe } from '../hooks/useMe.js';
 import { useSettings } from '../hooks/useSettings.js';
 import { Err, Loader, Top, BtnLink } from '../components/ui.jsx';
 import Profile from '../components/Profile.jsx';
-import { NEXT, TODO, RemindButton, vaadaText } from '../components/udhaar.jsx';
+import { NEXT, TODO, RemindButton, vaadaText, UdhaarAddForm } from '../components/udhaar.jsx';
 import { M, dmy, today } from '../utils/format.js';
 
 const FILTERS = {
@@ -34,9 +34,11 @@ export default function Udhaar() {
   if (id)
     return (
       <>
-        <BtnLink to="/udhaar" small>
-          ← Udhaar register
-        </BtnLink>
+        <div className="noprint">
+          <BtnLink to="/udhaar" small>
+            ← Udhaar register
+          </BtnLink>
+        </div>
         <div style={{ marginTop: 12 }}>
           <Profile id={id} openJama={!!loc.state?.jama} backTo="/udhaar" />
         </div>
@@ -59,6 +61,7 @@ function Register() {
     return SORTS[k] ? [k, Number(d)] : ['', 0];
   });
   const [shown, setShown] = useState(PAGE);
+  const [adding, setAdding] = useState(false);
   if (error) return <Err error={error} />;
   if (!data || !S) return <Loader />;
   const filter = f || (todo.length ? 'todo' : 'all');
@@ -89,6 +92,11 @@ function Register() {
   return (
     <>
       <Top title="Udhaar">
+        {canWrite && (
+          <button className="btn primary" onClick={() => setAdding(a => !a)}>
+            + Udhaar jodo
+          </button>
+        )}
         <button className="btn" onClick={() => download('/reports/udhaar', { format: 'csv' }).catch(x => alert(x.message))}>
           Excel
         </button>
@@ -96,6 +104,7 @@ function Register() {
           Print
         </button>
       </Top>
+      {adding && <UdhaarAddForm onClose={() => setAdding(false)} onDone={r => nav('/udhaar/' + r.party_id)} />}
       <h2 className="print-only">
         {S.shop.name}: Udhaar register · {dmy(today())}
       </h2>

@@ -20,6 +20,11 @@ export async function payList(req, res) {
 export const udhaar = async (req, res) => ok(res, await k.udhaarList(req.query.party || null));
 export const udhaarSummary = async (req, res) => ok(res, await k.udhaarSummary());
 export const followups = async (req, res) => ok(res, await k.followups(req.params.partyId));
+export const udhaarAdd = async (req, res) => ok(res, await k.addOpening(req.user, req.body));
+export async function udhaarDelete(req, res) {
+  sureDelete(req.body);
+  done(res, await k.deleteOpening(req.user, req.params.id));
+}
 export const addFollowup = async (req, res) => ok(res, await k.addFollowup(req.user, req.params.partyId, req.body));
 
 export const advList = async (req, res) => ok(res, await adv.listAdvances(req.query));

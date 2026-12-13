@@ -2,18 +2,21 @@
 import mongoose from 'mongoose';
 import { Party, LedgerEntry, Invoice, Payment, Purchase, Girvi, Advance, UdhaarFollowup } from '../models/index.js';
 import { aging } from '../utils/calc.js';
-import { bad, notFoundErr, MOBILE, GSTIN, PAN, like, str } from '../utils/http.js';
+import { bad, notFoundErr, MOBILE, GSTIN, PAN, like, str, escapeRegex } from '../utils/http.js';
 import { todayIST } from '../utils/dates.js';
 import { audit } from './auditService.js';
 import { advanceState } from './advanceService.js';
 
 const oid = id => new mongoose.Types.ObjectId(String(id));
 
+export const KINDS = ['customer', 'party', 'karigar'];
 function cleanParty(b) {
   const p = {
     name: str(b.name, 120),
     mobile: str(b.mobile, 15),
     address: str(b.address),
+    village: str(b.village, 60),
+    kind: KINDS.includes(b.kind) ? b.kind : 'customer',
     gstin: str(b.gstin, 15).toUpperCase(),
     pan: str(b.pan, 10).toUpperCase(),
     state_code: str(b.state_code, 2),
@@ -35,8 +38,8 @@ export async function upsertParty(c, session, strict = false) {
     return doc._id;
   }
   const set = {},
-    onInsert = { name: p.name, mobile: p.mobile };
-  for (const k of ['address', 'gstin', 'state_code', 'pan']) (p[k] ? set : onInsert)[k] = p[k];
+    onInsert = { name: p.name, mobile: p.mobile, kind: p.kind };
+  for (const k of ['address', 'village', 'gstin', 'state_code', 'pan']) (p[k] ? set : onInsert)[k] = p[k];
   const doc = await Party.findOneAndUpdate(
     { mobile: p.mobile },
     { $set: { ...set, archived: false }, $setOnInsert: onInsert },
@@ -46,17 +49,53 @@ export async function upsertParty(c, session, strict = false) {
 }
 
 // Bills of a party with udhaar still open (udhaar minus khata payments made against that bill).
+// Everything a party still owes, oldest first: bills with udhaar, and old udhaar entries (imported or added by hand,
+// kind 'opening'). Jama is shared across these (khataService.allocate).
 export async function openBills(partyId, session) {
-  const bills = await Invoice.find({ party_id: partyId, kind: 'invoice', status: 'active', udhaar: { $gt: 0 } }, 'number date due_date udhaar')
+  const pid = oid(partyId);
+  const bills = await Invoice.find({ party_id: pid, kind: 'invoice', status: 'active', udhaar: { $gt: 0 } }, 'number date due_date udhaar')
     .sort({ date: 1, _id: 1 })
     .session(session || null)
     .lean();
-  if (!bills.length) return [];
-  const paid = await laterPaidMap(
-    bills.map(b => b._id),
-    session,
-  );
-  return bills.map(b => ({ ...b, id: String(b._id), open_amount: b.udhaar - (paid.get(String(b._id)) || 0) })).filter(b => b.open_amount > 0);
+  const paid = bills.length
+    ? await laterPaidMap(
+        bills.map(b => b._id),
+        session,
+      )
+    : new Map();
+  const olds = await LedgerEntry.find({ party_id: pid, ref_type: 'opening', debit: { $gt: 0 } }, 'date ref_no due_date debit note')
+    .sort({ date: 1, _id: 1 })
+    .session(session || null)
+    .lean();
+  const oldPaid = olds.length
+    ? await openingPaidMap(
+        olds.map(o => o._id),
+        session,
+      )
+    : new Map();
+  return [
+    ...bills.map(b => ({ ...b, kind: 'bill', id: String(b._id), open_amount: b.udhaar - (paid.get(String(b._id)) || 0) })),
+    ...olds.map(o => ({
+      _id: o._id,
+      id: String(o._id),
+      kind: 'opening',
+      number: o.ref_no || 'Purana udhaar',
+      date: o.date,
+      due_date: o.due_date,
+      udhaar: o.debit,
+      note: o.note,
+      open_amount: o.debit - (oldPaid.get(String(o._id)) || 0),
+    })),
+  ]
+    .filter(b => b.open_amount > 0)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+}
+export async function openingPaidMap(ids, session) {
+  const rows = await LedgerEntry.aggregate([
+    { $match: { opening_id: { $in: ids } } },
+    { $group: { _id: '$opening_id', s: { $sum: { $subtract: ['$credit', '$debit'] } } } },
+  ]).session(session || null);
+  return new Map(rows.map(r => [String(r._id), r.s]));
 }
 // What lowered each bill's udhaar after it was made: khata payments against it, plus (unless onlyPayments)
 // the part of a sales return kept in the khata (credit note minus money given back).
@@ -96,15 +135,44 @@ export async function balances(ids) {
   return new Map(rows.map(r => [String(r._id), r.b]));
 }
 
-export async function listParties({ q, archived, page = 1, limit = 50 }) {
-  const f = { archived: archived === 'true' || archived === true };
+// Filters: q (naam / mobile / GSTIN / pata / gaon), village, kind, has = 'udhaar' (balance due) | 'girvi' (chalu girvi).
+// meta.villages: every gaon written on a party, for the filter list.
+export async function listParties({ q, archived, village, kind, has, page = 1, limit = 50 }) {
+  const and = [{ archived: archived === 'true' || archived === true }];
   const re = like(q);
-  if (re) f.$or = [{ name: re }, { mobile: re }, { gstin: re }];
+  if (re) and.push({ $or: [{ name: re }, { mobile: re }, { gstin: re }, { address: re }, { village: re }] });
+  if (village) and.push({ village: new RegExp('^' + escapeRegex(String(village).trim()) + '$', 'i') });
+  if (KINDS.includes(kind)) and.push(kind === 'customer' ? { kind: { $in: ['customer', null] } } : { kind });
+  if (has === 'udhaar') {
+    const due = await LedgerEntry.aggregate([
+      { $group: { _id: '$party_id', b: { $sum: { $subtract: ['$debit', '$credit'] } } } },
+      { $match: { b: { $gt: 0 } } },
+    ]);
+    and.push({ _id: { $in: due.map(d => d._id) } });
+  }
+  if (has === 'girvi') {
+    const [ids, mobiles] = await Promise.all([
+      Girvi.distinct('party_id', { status: 'chalu', party_id: { $ne: null } }),
+      Girvi.distinct('mobile', { status: 'chalu', mobile: { $ne: '' } }),
+    ]);
+    and.push({ $or: [{ _id: { $in: ids } }, { mobile: { $in: mobiles } }] });
+  }
+  const f = { $and: and };
   limit = Math.min(Number(limit) || 50, 200);
   const skip = (Math.max(Number(page) || 1, 1) - 1) * limit;
-  const [rows, total] = await Promise.all([Party.find(f).sort({ name: 1 }).skip(skip).limit(limit).lean(), Party.countDocuments(f)]);
+  const [rows, total, villages] = await Promise.all([
+    Party.find(f).sort({ name: 1 }).skip(skip).limit(limit).lean(),
+    Party.countDocuments(f),
+    Party.distinct('village', { village: { $nin: ['', null] } }),
+  ]);
   const bal = await balances(rows.map(r => r._id));
-  return { rows: rows.map(r => ({ ...r, id: String(r._id), balance: bal.get(String(r._id)) || 0 })), total, page: Number(page) || 1, limit };
+  return {
+    rows: rows.map(r => ({ ...r, id: String(r._id), balance: bal.get(String(r._id)) || 0 })),
+    total,
+    page: Number(page) || 1,
+    limit,
+    villages: villages.sort((a, b) => a.localeCompare(b)),
+  };
 }
 
 export async function createParty(user, b) {

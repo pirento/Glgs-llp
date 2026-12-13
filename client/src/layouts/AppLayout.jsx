@@ -8,40 +8,34 @@ import { useMe } from '../hooks/useMe.js';
 import { Icon } from '../components/ui.jsx';
 import SearchResult from '../components/SearchResult.jsx';
 
-// Menu: one box per kind of work. w = hidden for CA (read-only), o = owner only.
+// Menu: Dashboard first, then one box per kind of work, most used on top. w = hidden for CA (read-only), o = owner only.
 const MENU = [
+  ['', '', [['/', 'dash', 'Dashboard']]],
   [
     'Naya banao',
     'w',
     [
-      ['/new/invoice', 'bill', 'Naya bill', 'cta'],
-      ['/new/quotation', 'quote', 'Quotation'],
+      ['/new/invoice', 'bill', 'Naya bill / quotation', 'cta'],
       ['/new/purchase', 'oldgold', 'Purana gold kharid'],
     ],
   ],
   [
-    'Aaj',
+    'Roz ka kaam',
     '',
     [
-      ['/', 'dash', 'Dashboard'],
       ['/rates', 'rate', 'Rate board'],
-      ['/ai', 'ai', 'AI munim', '', 'w'],
-    ],
-  ],
-  [
-    'Paisa / khata',
-    '',
-    [
       ['/udhaar', 'udhaar', 'Udhaar'],
       ['/parties', 'party', 'Grahak / party'],
-      ['/advances', 'advance', 'Advance / rate fix'],
-      ['/girvi', 'girvi', 'Girvi'],
+      ['/bills', 'list', 'Bills'],
+      ['/payments', 'rate', 'Payments'],
     ],
   ],
   [
-    'Maal',
+    'Khata / maal',
     '',
     [
+      ['/advances', 'advance', 'Advance / rate fix'],
+      ['/girvi', 'girvi', 'Girvi'],
       ['/stock', 'stock', 'Stock / approval'],
       ['/karigars', 'karigar', 'Karigar khata'],
     ],
@@ -50,12 +44,11 @@ const MENU = [
     'Record',
     '',
     [
-      ['/bills', 'list', 'Bills'],
       ['/quotations', 'clip', 'Quotations'],
       ['/purchases', 'tag', 'Kharid vouchers'],
-      ['/payments', 'rate', 'Payments'],
       ['/reports/daybook', 'clock', 'Day book'],
       ['/reports', 'report', 'Reports'],
+      ['/ai', 'ai', 'AI munim', '', 'w'],
     ],
   ],
   [
@@ -70,12 +63,28 @@ const MENU = [
     ],
   ],
 ];
+// Light / dark / phone-setting colours; saved on this device (main.jsx applies it before the first paint).
+const THEMES = { auto: 'Phone jaisa', light: 'Light', dark: 'Dark' };
+const NEXT_THEME = { auto: 'light', light: 'dark', dark: 'auto' };
+function applyTheme(t) {
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+}
 
 export default function AppLayout() {
   const { user, isOwner, canWrite } = useMe();
   const dispatch = useDispatch();
   const loc = useLocation();
   const [open, setOpen] = useState(false);
+  const [small, setSmall] = useState(() => localStorage.getItem('menu') === 'small');
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'auto');
+  useEffect(() => {
+    localStorage.setItem('menu', small ? 'small' : 'big');
+  }, [small]);
+  useEffect(() => {
+    localStorage.setItem('theme', theme);
+    applyTheme(theme);
+  }, [theme]);
   const [badge, setBadge] = useState(0);
   const mainRef = useRef(null);
   const allowed = f => (f === 'o' ? isOwner : f === 'w' ? canWrite : true);
@@ -128,7 +137,7 @@ export default function AppLayout() {
   };
 
   return (
-    <div className="shell">
+    <div className={`shell ${small ? 'small' : ''}`}>
       <aside className={`side ${open ? 'open' : ''}`}>
         <NavLink className="brand" to="/">
           <span className="lockup">
@@ -142,13 +151,27 @@ export default function AppLayout() {
         <button className="btn small side-btn menu-btn" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           ☰ Menu
         </button>
+        <button
+          className="btn small side-btn collapse-btn"
+          aria-pressed={small}
+          title={small ? 'Menu bada karo' : 'Menu chhota karo'}
+          onClick={() => setSmall(v => !v)}
+        >
+          {small ? '»' : '« Menu chhota karo'}
+        </button>
         {MENU.filter(([, f]) => allowed(f)).map(([grp, , items]) => (
-          <nav className="navgrp" aria-label={grp} key={grp}>
-            <div className="grp">{grp}</div>
+          <nav className="navgrp" aria-label={grp || 'Dashboard'} key={grp || 'home'}>
+            {grp && <div className="grp">{grp}</div>}
             {items
               .filter(i => allowed(i[4]))
               .map(([to, ico, label, cls]) => (
-                <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `nav ${cls || ''} ${isActive ? 'on' : ''}`}>
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={to === '/' || to === '/reports'}
+                  title={label}
+                  className={({ isActive }) => `nav ${cls || ''} ${isActive ? 'on' : ''}`}
+                >
                   <Icon name={ico} />
                   <span>
                     {label}
@@ -168,6 +191,9 @@ export default function AppLayout() {
             </NavLink>
             <button className="btn small side-btn" onClick={logout}>
               Logout
+            </button>
+            <button className="btn small side-btn" title="Rang badlo" onClick={() => setTheme(t => NEXT_THEME[t] || 'light')}>
+              Rang: {THEMES[theme] || THEMES.auto}
             </button>
           </div>
         </div>

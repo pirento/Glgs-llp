@@ -1,4 +1,5 @@
-// Dashboard: any date range (default today). Each number links to its report (drill-down).
+// Dashboard: any date range (default today). The key numbers come first, then alerts, rate, charts, udhaar.
+// Each number links to its report (drill-down).
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
@@ -69,9 +70,8 @@ export default function Dashboard() {
           {canWrite && (
             <>
               <BtnLink to="/new/invoice" kind="primary">
-                + Naya bill
+                + Naya bill / quotation
               </BtnLink>
-              <BtnLink to="/new/quotation">Quotation</BtnLink>
               <BtnLink to="/new/purchase">Purana gold kharid</BtnLink>
             </>
           )}
@@ -94,6 +94,36 @@ export default function Dashboard() {
           Tak
           <input type="date" value={to} max={today()} onChange={e => e.target.value && setSp({ from, to: e.target.value })} />
         </label>
+      </div>
+      <div className="dstats">
+        <Stat
+          label={`${period} ki sale · ${d.sale.n} bill`}
+          value={'₹' + M(d.sale.total)}
+          small={d.sale.udhaar ? `Udhaar mein gaya ₹${M(d.sale.udhaar)}` : 'Koi udhaar nahi'}
+          cls="sale"
+          to={`/reports/sales?${q}`}
+        />
+        <Stat
+          label={`${period} paisa aaya`}
+          value={'₹' + M(modeIn('cash') + otherIn)}
+          small={`Cash ₹${M(modeIn('cash'))} · UPI/bank ₹${M(otherIn)}`}
+          cls="cash"
+          to={`/reports/daybook?${q}`}
+        />
+        <Stat
+          label="Purana gold / chandi aaya"
+          value={`${W(d.old.gold_mg)} g`}
+          small={`chandi ${W(d.old.silver_mg)} g · ₹${M(d.old.total)}`}
+          cls="old"
+          to={`/reports/oldgold?${q}`}
+        />
+        <Stat
+          label="Kul udhaar baaki (aaj)"
+          value={'₹' + M(d.udhaarTotal)}
+          small={d.overdue ? `${d.overdue} grahak overdue →` : 'Koi overdue nahi'}
+          cls={d.overdue ? 'due' : ''}
+          to="/udhaar"
+        />
       </div>
       {d.maintenance && <div className="banner">Maintenance mode chalu hai: owner ke alawa koi app nahi chala sakta. Settings → System mein band karo.</div>}
       {d.backup?.alert && (
@@ -134,36 +164,6 @@ export default function Dashboard() {
           )}
         </div>
       )}
-      <div className="dstats">
-        <Stat
-          label={`${period} ki sale · ${d.sale.n} bill`}
-          value={'₹' + M(d.sale.total)}
-          small={d.sale.udhaar ? `Udhaar mein gaya ₹${M(d.sale.udhaar)}` : 'Koi udhaar nahi'}
-          cls="sale"
-          to={`/reports/sales?${q}`}
-        />
-        <Stat
-          label={`${period} paisa aaya`}
-          value={'₹' + M(modeIn('cash') + otherIn)}
-          small={`Cash ₹${M(modeIn('cash'))} · UPI/bank ₹${M(otherIn)}`}
-          cls="cash"
-          to={`/reports/daybook?${q}`}
-        />
-        <Stat
-          label="Purana gold / chandi aaya"
-          value={`${W(d.old.gold_mg)} g`}
-          small={`chandi ${W(d.old.silver_mg)} g · ₹${M(d.old.total)}`}
-          cls="old"
-          to={`/reports/oldgold?${q}`}
-        />
-        <Stat
-          label="Kul udhaar baaki (aaj)"
-          value={'₹' + M(d.udhaarTotal)}
-          small={d.overdue ? `${d.overdue} grahak overdue →` : 'Koi overdue nahi'}
-          cls={d.overdue ? 'due' : ''}
-          to="/udhaar"
-        />
-      </div>
       <div className="dgrid">
         <section className="card">
           <div className="dhead">

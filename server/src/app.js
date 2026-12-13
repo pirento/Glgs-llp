@@ -36,7 +36,17 @@ export function createApp() {
         setHeaders: (res, p) => p.includes('/assets/') && res.set('Cache-Control', 'public, max-age=31536000, immutable'),
       }),
     );
-    app.get(/.*/, (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(env.clientDist, 'index.html')));
+    // Agents: Link header points at llms.txt and the Markdown copy; Accept: text/markdown gets that copy.
+    app.get(/.*/, (req, res) => {
+      res.set({
+        'Cache-Control': 'no-cache',
+        Vary: 'Accept',
+        Link: '</llms.txt>; rel="describedby"; type="text/plain", </index.md>; rel="alternate"; type="text/markdown"',
+      });
+      if (req.accepts(['text/html', 'text/markdown']) === 'text/markdown')
+        return res.type('text/markdown; charset=utf-8').sendFile(path.join(env.clientDist, 'index.md'));
+      res.sendFile(path.join(env.clientDist, 'index.html'));
+    });
   }
   app.use(errorHandler);
   return app;

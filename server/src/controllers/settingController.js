@@ -4,9 +4,17 @@ import { audit } from '../services/auditService.js';
 import { ok, sureDelete } from '../utils/http.js';
 
 export const get = async (req, res) => ok(res, await getSettings());
+// Long values (a logo picture, the bill terms) are not copied into the log, only marked as changed.
+const short = v => (typeof v === 'string' && v.length > 120 ? `(${v.length} akshar)` : v);
 export async function put(req, res) {
+  const before = await getSettings();
   const s = await saveSettings(req.body);
-  await audit(req.user, 'settings_update', 'settings', '', req.body);
+  // Log only what changed, as "group.field": { from, to }, not the whole form.
+  const changed = {};
+  for (const g of Object.keys(s))
+    for (const f of Object.keys(s[g]))
+      if (JSON.stringify(before[g]?.[f]) !== JSON.stringify(s[g][f])) changed[`${g}.${f}`] = { from: short(before[g]?.[f]), to: short(s[g][f]) };
+  if (Object.keys(changed).length) await audit(req.user, 'settings_update', 'settings', '', changed);
   ok(res, s);
 }
 export const listRates = async (req, res) => ok(res, await rates.listRates());

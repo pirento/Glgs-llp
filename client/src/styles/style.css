@@ -2733,3 +2733,33 @@ a.dstat:hover b {
     display: none;
   }
 }
+
+/* Audit log detail: "field  value" rows that wrap inside the cell instead of one long JSON line */
+td.detail {
+  max-width: 440px;
+  font-size: 12.5px;
+}
+dl.kv {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 2px 10px;
+  margin: 0;
+}
+dl.kv dt {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+dl.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+td.detail summary {
+  cursor: pointer;
+  color: var(--accent, inherit);
+  min-height: 24px;
+}
+/* A tag next to text or another tag keeps a small gap (was "4:51 pm2FA" on the Users page) */
+:is(a, b, strong, .sub, .tag) + .tag,
+.tag + .sub {
+  margin-left: 6px;
+}

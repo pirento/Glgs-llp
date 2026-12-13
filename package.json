@@ -1,44 +1,22 @@
 {
   "name": "glgs-llp",
-  "version": "1.0.0",
-  "description": "",
-  "main": "services/gateway/index.js",
+  "version": "2.0.0",
+  "private": true,
+  "description": "GLGS Jewellers billing: React client (client/) + Express / MongoDB API (server/)",
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
   "scripts": {
     "build": "cd client && npm ci --include=dev && npm run build && cd ../server && npm ci --omit=dev",
-    "test": "node --test test/*.test.js",
-    "start": "node services/gateway/index.js",
-    "start:gateway": "MODE=gateway node services/gateway/index.js",
-    "start:settings": "node services/settings/index.js",
-    "start:billing": "node services/billing/index.js",
-    "start:khata": "node services/khata/index.js",
-    "start:reports": "node services/reports/index.js",
-    "start:ai": "node services/ai/index.js",
-    "backup": "node scripts/backup.js",
-    "restore": "node scripts/backup.js restore",
+    "start": "node server/src/server.js",
+    "test": "cd server && npm test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/pirento/Glgs-llp.git"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/pirento/Glgs-llp/issues"
-  },
-  "homepage": "https://github.com/pirento/Glgs-llp#readme",
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
-    "express": "^5.3.0",
-    "jose": "^6.2.19",
-    "mysql2": "^3.26.6",
-    "qrcode": "^1.5.4"
-  },
-  "type": "module",
-  "engines": {
-    "node": ">=20"
   },
   "devDependencies": {
     "prettier": "^3.10.2"

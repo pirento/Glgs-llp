@@ -60,7 +60,8 @@ export default function Stock() {
     e.preventDefault();
     const form = e.currentTarget;
     try {
-      editing ? await api.put('/stock/' + editing.id, formData(form)) : await api.post('/stock', formData(form));
+      if (editing) await api.put('/stock/' + editing.id, formData(form));
+      else await api.post('/stock', formData(form));
       setEditing(null);
       form.reset();
       setMsg(editing ? 'Badlav save ho gaya' : 'Stock mein jud gaya');

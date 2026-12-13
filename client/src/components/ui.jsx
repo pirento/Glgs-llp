@@ -120,11 +120,3 @@ export function ActionButton({ onClick, children, kind = '', small, confirmText,
     </button>
   );
 }
-
-export const Field = ({ label, children, hint, wide }) => (
-  <label className={wide ? 'wide' : ''}>
-    {label}
-    {children}
-    {hint && <small className="muted">{hint}</small>}
-  </label>
-);

@@ -1,4 +1,4 @@
-# Every push and pull request: install, unit tests, formatting, audit — old app (root), MERN server and React client.
+# Every push and pull request: formatting, server tests, client build, security audit, browser smoke test.
 name: test
 on: [push, pull_request]
 jobs:
@@ -14,16 +14,15 @@ jobs:
             package-lock.json
             server/package-lock.json
             client/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: npm run format:check
-      - run: npm audit --omit=dev --audit-level=high
-      - name: server (MERN)
+      - name: formatting (whole repo)
+        run: |
+          npm ci
+          npm run format:check
+      - name: server (Express + MongoDB)
         working-directory: server
         run: |
           npm ci
           npm test
-          npx prettier --check .
           npm audit --omit=dev --audit-level=high
       - name: client (React)
         working-directory: client

@@ -184,6 +184,9 @@ describe('quotation, purchase, advance, stock', () => {
     const old = data(await owner('get', '/settings'));
     data(await owner('put', '/settings', { shop: { ...old.shop, name: 'Naya Naam' } }));
     expect(data(await owner('get', '/settings')).shop.name).toBe('Naya Naam');
+    // the audit log keeps only the changed field, not the whole form
+    const [log] = data(await owner('get', '/audit?action=settings_update&limit=1'));
+    expect(log.detail).toEqual({ 'shop.name': { from: old.shop.name, to: 'Naya Naam' } });
     expect(data(await owner('get', `/invoices/${bill.id}`)).settings.shop.name).toBe(old.shop.name);
     // the shop details are stored once per version, the bill keeps only the id (not a copy each)
     const bill2 = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'card', amount: '1000' }] }));

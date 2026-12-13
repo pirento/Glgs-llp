@@ -1,4 +1,4 @@
-// Default WhatsApp message texts. {placeholders} are filled when the message is made; the owner can change them in Settings.
+// Default WhatsApp message texts. {placeholders} are filled in the app (client/src/utils/format.js fill); the owner can change them in Settings.
 // A line whose placeholder is empty (no UPI ID, no name, ...) is left out of the message.
 export const WHATSAPP = {
   bill: [
@@ -50,12 +50,3 @@ export const WHATSAPP = {
     '— {shop}',
   ].join('\n'),
 };
-// Fill {placeholders}; a line with an empty value is dropped, and blank lines never pile up.
-export const fill = (tpl, vars) =>
-  String(tpl || '')
-    .split('\n')
-    .filter(line => !/\{(\w+)\}/.test(line) || [...line.matchAll(/\{(\w+)\}/g)].every(([, k]) => !(k in vars) || String(vars[k] ?? '') !== ''))
-    .map(line => line.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k] ?? '') : m)))
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();

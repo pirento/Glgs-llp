@@ -34,7 +34,11 @@ export default function Karigars() {
           <p className="muted" style={{ marginTop: 0 }}>
             Fine weight mein hisaab: karigar ke paas kitna sona/chandi baaki hai, aur unki kitni majdoori dena baaki hai.
           </p>
-          <Table cols={['Karigar', 'Mobile', 'Metal unke paas (fine)', 'Majdoori dena']} num={[3]} empty="Abhi koi karigar nahi. Saath mein jodo.">
+          <Table
+            cols={['Karigar', 'Mobile', 'Metal unke paas (fine)', 'Majdoori dena']}
+            num={[3]}
+            empty={canWrite ? 'Abhi koi karigar nahi. "Naya karigar" form se jodo.' : 'Abhi koi karigar nahi.'}
+          >
             {data.map(k => (
               <tr key={k.id}>
                 <td>

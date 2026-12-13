@@ -1,12 +1,11 @@
 // New bill or quotation (/new/invoice, /new/quotation), or owner edits a saved one (/bills/:id/edit).
 // Item lines, purana gold lines, customer, advance / rate fix, payments, a live total from the server (same calc
 // as saving), a print preview, then save. A prefill can come from the advance page or stock (router state).
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useMe } from '../hooks/useMe.js';
 import { Err, Loader, Top } from '../components/ui.jsx';
-import QrScan from '../components/QrScan.jsx';
 import InvoiceDoc, { COPIES } from '../components/InvoiceDoc.jsx';
 import { GOLD_PURITIES, SILVER_PURITIES, inWords } from '../utils/calc.js';
 import { M, W, dmy, today, MODES, MODE_NAME, rs } from '../utils/format.js';
@@ -74,33 +73,6 @@ export default function BillForm() {
   const [busy, setBusy] = useState(false);
   const [showPv, setShowPv] = useState(false);
   const [loadErr, setLoadErr] = useState(null);
-  const [scan, setScan] = useState(false);
-  // Stock label QR holds the HUID: add a line filled from that stock piece. Stable, so the camera is not restarted on re-render.
-  const onScan = useCallback(async code => {
-    setScan(false);
-    if (!/^[A-Za-z0-9]{6}$/.test(code)) return setErr('Is QR mein HUID nahi mila');
-    try {
-      const it = await api.get('/stock/huid/' + code);
-      setSt(prev => {
-        const n = structuredClone(prev);
-        const l = {
-          ...newLine(it.metal),
-          purity: it.purity,
-          desc: it.item,
-          gross: W(it.gross_mg),
-          less: it.less_mg ? W(it.less_mg) : '',
-          pcs: it.pcs,
-          huid: it.huid,
-        };
-        const blank = n.lines.findIndex(x => x.metal === it.metal && !x.gross && !x.huid);
-        if (blank >= 0) n.lines[blank] = { ...n.lines[blank], ...l };
-        else n.lines.push(l);
-        return n;
-      });
-    } catch (x) {
-      setErr(x.message);
-    }
-  }, []);
   const seq = useRef(0);
 
   // load: rates, settings, the bill (edit) or a prefill
@@ -116,6 +88,7 @@ export default function BillForm() {
         setKind(bill.kind);
         setSt(fromBill(bill));
       } else {
+        setKind(kindParam === 'quotation' ? 'quotation' : 'invoice');
         const p = loc.state?.prefill;
         const s0 = blank();
         if (p) {
@@ -219,7 +192,7 @@ export default function BillForm() {
     const t = setTimeout(() => runPreview(), 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [st, advs]);
+  }, [st, advs, kind]);
 
   if (loadErr) return <Err error={loadErr} />;
   if (!canWrite) return <p className="err">CA bill nahi bana sakta</p>;
@@ -401,6 +374,19 @@ export default function BillForm() {
           </Link>
         )}
       </Top>
+      {!edit && (
+        <div className="toolbar noprint kindpick" role="radiogroup" aria-label="Kya banana hai">
+          {[
+            ['invoice', 'Bill (tax invoice)'],
+            ['quotation', 'Quotation'],
+          ].map(([k, label]) => (
+            <label className="pill" key={k}>
+              <input type="radio" name="billkind" value={k} checked={kind === k} onChange={() => setKind(k)} />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
       {edit && (
         <p className="card noprint">
           Number aur tareekh ({dmy(edit.date)}) wahi rahenge. Rate wahi bhare hain jo bill mein the. Save karte hi payment, khata aur stock naye bill ke hisaab
@@ -429,7 +415,9 @@ export default function BillForm() {
                 {inp('customer.gstin', { id: 'c-gstin', maxLength: 15 })}
               </div>
               <div>
-                <label htmlFor="c-pan">PAN (₹2 lakh se upar)</label>
+                <label htmlFor="c-pan">
+                  PAN ({settings.rules.pan_basis === 'bill' ? 'bill' : 'cash'} ₹{M(settings.rules.pan_limit)} se upar)
+                </label>
                 {inp('customer.pan', { id: 'c-pan', maxLength: 10 })}
               </div>
               <div>
@@ -446,12 +434,6 @@ export default function BillForm() {
               <p className="err">Is grahak ka advance pada hai: neeche "Advance / rate fix" mein chuno.</p>
             )}
           </div>
-          <p className="noprint">
-            <button type="button" className="btn" onClick={() => setScan(v => !v)}>
-              📷 Label ka QR scan karo
-            </button>
-          </p>
-          {scan && <QrScan onResult={onScan} onClose={() => setScan(false)} />}
           {['gold', 'silver'].map(metal => (
             <div className="card" key={metal}>
               <h2>

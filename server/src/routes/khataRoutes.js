@@ -10,6 +10,8 @@ r.delete('/payments/:id', ownerOnly, ah(c.payDelete));
 
 r.get('/udhaar', ah(c.udhaar));
 r.get('/udhaar/summary', ah(c.udhaarSummary));
+r.post('/udhaar', ah(c.udhaarAdd));
+r.delete('/udhaar/entry/:id', ownerOnly, ah(c.udhaarDelete));
 r.get('/udhaar/:partyId/followups', ah(c.followups));
 r.post('/udhaar/:partyId/followups', ah(c.addFollowup));
 

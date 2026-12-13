@@ -26,7 +26,7 @@ export default function Labels() {
         <BtnLink to="/stock">← Stock</BtnLink>
       </Top>
       <p className="muted noprint">
-        QR mein HUID hai: camera ya scanner se scan karo to bill ke HUID dabbe mein seedha aa jayega. Bina HUID wale saamaan par QR nahi chhapta.
+        QR mein HUID hai: USB / Bluetooth scanner se bill ke HUID dabbe mein scan karo to HUID seedha likh jayega. Bina HUID wale saamaan par QR nahi chhapta.
       </p>
       <div className="labels">
         {data.rows.map(x => (

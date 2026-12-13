@@ -1,6 +1,6 @@
 import { Rate, RateHistory } from '../models/index.js';
 import { toPaise, GOLD_PURITIES, SILVER_PURITIES } from '../utils/calc.js';
-import { bad, str } from '../utils/http.js';
+import { bad, notFoundErr, str } from '../utils/http.js';
 import { audit } from './auditService.js';
 
 // Today's rate board as { gold: { '22K': paise }, silver: { '925': paise } }.
@@ -50,4 +50,21 @@ export async function rateHistory({ metal, purity, from, to, limit = 500 }) {
     .limit(Math.min(Number(limit) || 500, 2000))
     .populate('user_id', 'name')
     .lean();
+}
+
+// Owner: remove a wrong rate entry. If it is the latest one for that metal/purity, the board goes back to the rate before it.
+export async function deleteRateHistory(user, id) {
+  const h = await RateHistory.findById(id).lean();
+  if (!h) throw notFoundErr('Rate entry');
+  const latest = await RateHistory.findOne({ metal: h.metal, purity: h.purity }).sort({ created_at: -1, _id: -1 }).lean();
+  const isLatest = String(latest._id) === String(h._id);
+  await RateHistory.deleteOne({ _id: h._id });
+  if (isLatest) {
+    const before = await RateHistory.findOne({ metal: h.metal, purity: h.purity }).sort({ created_at: -1, _id: -1 }).lean();
+    const back = before?.paise_per_g || h.previous;
+    if (back) await Rate.updateOne({ metal: h.metal, purity: h.purity }, { paise_per_g: back, user_id: user.id }, { upsert: true });
+    else await Rate.deleteOne({ metal: h.metal, purity: h.purity });
+  }
+  await audit(user, 'rate_history_delete', 'rates', `${h.metal} ${h.purity}`, { deleted: h, board_reverted: isLatest });
+  return { reverted: isLatest };
 }

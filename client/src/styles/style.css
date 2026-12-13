@@ -19,8 +19,24 @@
   --head: 'Space Grotesk', 'Inter', sans-serif;
   color-scheme: light;
 }
+/* Dark colours: the menu's "Rang" button sets html[data-theme]; without it the phone / computer setting decides. */
+:root[data-theme='dark'] {
+  --paper: #0e2a33;
+  --stone: #15363f;
+  --ink: #f6e9df;
+  --muted: #a9b8bc;
+  --rule: #24474f;
+  --accent: #e8735a;
+  --inverse: #0a2129;
+  --card: #12323b;
+  --ok: #7fd1b3;
+  color-scheme: dark;
+}
+:root[data-theme='dark'] .btn.primary {
+  color: #0e2a33 !important;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --paper: #0e2a33;
     --stone: #15363f;
     --ink: #f6e9df;
@@ -32,7 +48,7 @@
     --ok: #7fd1b3;
     color-scheme: dark;
   }
-  .btn.primary {
+  :root:not([data-theme='light']) .btn.primary {
     color: #0e2a33 !important;
   }
 }
@@ -905,6 +921,39 @@ table.lines select {
 .menu-btn {
   display: none;
 }
+/* Desktop: the menu can shrink to icons only (saved per device). */
+.collapse-btn {
+  width: calc(100% - 16px);
+  margin: 0 8px 10px;
+  justify-content: center;
+}
+.shell.small {
+  grid-template-columns: 68px 1fr;
+}
+.shell.small .side {
+  padding: 14px 8px;
+}
+.shell.small .side .lockup > span,
+.shell.small .side .grp,
+.shell.small .side a.nav span,
+.shell.small .side .who span,
+.shell.small .side .who .toolbar {
+  display: none;
+}
+.shell.small .side .lockup img {
+  margin: 0 auto;
+}
+.shell.small .side a.nav {
+  justify-content: center;
+  padding: 6px;
+}
+.shell.small .collapse-btn {
+  width: 100%;
+  margin: 0 0 10px;
+}
+.kindpick {
+  margin-bottom: 14px;
+}
 .btn.wa {
   background: #1f8f4e;
   border-color: #1f8f4e;
@@ -947,8 +996,19 @@ table.lines select {
   .menu-btn {
     display: inline-flex;
   }
+  .shell.small {
+    grid-template-columns: 1fr;
+  }
+  .side .collapse-btn,
   .side > :not(.brand):not(.menu-btn) {
     display: none;
+  }
+  .shell.small .side .lockup > span,
+  .shell.small .side.open :is(.grp, a.nav span, .who span, .who .toolbar) {
+    display: revert;
+  }
+  .shell.small .side.open a.nav {
+    justify-content: flex-start;
   }
   .side.open > :not(.brand):not(.menu-btn):not([hidden]) {
     display: block;
@@ -1526,41 +1586,76 @@ body.has-overlay {
   padding: 2px 12px;
   transform: rotate(-4deg);
 }
-body.thermal .doc {
-  max-width: 302px;
-  padding: 8px;
-  font-size: 11px;
-  border: 0;
+/* 80 mm thermal receipt (components/Receipt.jsx): one column, 72 mm of print on 80 mm paper. */
+.rcpt {
+  width: 72mm;
+  margin: 0 auto 16px;
+  padding: 3mm;
+  background: #fff;
+  color: #000;
+  font: 12px/1.35 var(--font);
+  border: 1px dashed #999;
 }
-body.thermal .inv .cols {
-  grid-template-columns: 1fr !important;
+.rcpt .rc {
+  text-align: center;
 }
-body.thermal .inv .cols > * + * {
-  border-left: 0;
-  border-top: 1px solid var(--b);
+.rcpt .rshop {
+  font: 700 15px var(--head);
 }
-body.thermal .inv .shop img {
-  width: 44px;
-  height: 44px;
+.rcpt .rtitle {
+  font-weight: 700;
+  margin: 6px 0 4px;
+  letter-spacing: 0.04em;
 }
-body.thermal .inv.page2 {
-  display: none;
+.rcpt .rstate {
+  font-weight: 700;
+  border: 1.5px solid #000;
+  margin: 4px 0;
 }
-body.thermal .doc .hdr {
-  flex-direction: column;
-  border-bottom: 1px dashed #000;
+.rcpt .rhr {
+  border-top: 1px dashed #000;
+  margin: 6px 0;
 }
-body.thermal .doc .foot {
-  grid-template-columns: 1fr;
+.rcpt .rr {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
 }
-body.thermal .doc .wide {
-  display: none;
+.rcpt .rr > :last-child {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rcpt .rr.b {
+  font-weight: 700;
+}
+.rcpt .ritem {
+  margin-bottom: 5px;
+}
+.rcpt .rsmall,
+.rcpt .rterms {
+  font-size: 10px;
+}
+.rcpt .rterms {
+  margin: 0;
+  padding-left: 14px;
+}
+.rcpt .rsign {
+  margin-top: 18px;
+}
+.rcpt img {
+  display: block;
+  margin: 6px auto 2px;
 }
 @media print {
   .side,
   .noprint,
   .top {
     display: none !important;
+  }
+  .rcpt {
+    border: 0;
+    margin: 0 auto;
   }
   .shell {
     display: block;
@@ -1580,6 +1675,8 @@ body.thermal .doc .wide {
   .card {
     border: 0;
     padding: 0;
+    background: #fff;
+    box-shadow: none;
   }
   @page {
     size: A4;

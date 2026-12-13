@@ -55,9 +55,13 @@ export const DEFAULT_SETTINGS = {
     ].join('\n'),
     whatsapp: WHATSAPP.bill,
   },
-  girvi: { allow_new: false, method: 'month', min_months: 1, overdue_months: 12, reminder: WHATSAPP.girvi },
+  // default_rate: % per month (basis points) put in the new-girvi form; 0 = type it each time
+  girvi: { allow_new: false, default_rate: 0, method: 'month', min_months: 1, overdue_months: 12, reminder: WHATSAPP.girvi },
   udhaar: { due_days: 30, remind_every_days: 7, reminder: WHATSAPP.udhaar, promise_reminder: WHATSAPP.promise },
-  rules: { cash_limit: 20000000, pan_limit: 20000000, staff_discount_limit: 100000 },
+  // pan_basis 'cash' = PAN only when the cash in one bill is above pan_limit; 'bill' = when the bill total is above it
+  rules: { cash_limit: 20000000, pan_limit: 20000000, pan_basis: 'cash', staff_discount_limit: 100000 },
+  // Rate board: typing 24K fills these purities as a % of the 24K rate (basis points)
+  rate_auto: { '22K': 9160, '18K': 7500, '14K': 5850 },
   security: { require_2fa: true, lock_attempts: 5, lock_minutes: 60 },
   system: { maintenance: false, maintenance_message: 'Software par kaam chal raha hai. Thodi der baad aayein.', backup_alert_hours: 36 },
 };

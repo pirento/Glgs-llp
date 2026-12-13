@@ -8,4 +8,5 @@ r.put('/settings', ownerOnly, ah(c.put));
 r.get('/rates', ah(c.listRates));
 r.put('/rates', ownerOnly, ah(c.saveRates));
 r.get('/rates/history', ah(c.history));
+r.delete('/rates/history/:id', ownerOnly, ah(c.historyDelete));
 export default r;

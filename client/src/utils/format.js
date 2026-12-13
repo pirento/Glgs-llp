@@ -22,7 +22,15 @@ export const shortRs = p => {
 export { toPaise, toMg } from './calc.js';
 export const rs = p => (p ? (Number(p) / 100).toFixed(2) : ''); // paise -> '1234.50' for an input box
 // WhatsApp: opens the chat with the message filled in. The person presses Send.
-export const fill = (t, v) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
+// A line whose {placeholder} is empty is left out (same as server templates/whatsapp.js).
+export const fill = (t, v) =>
+  String(t || '')
+    .split('\n')
+    .filter(line => [...line.matchAll(/\{(\w+)\}/g)].every(([, k]) => !(k in v) || String(v[k] ?? '') !== ''))
+    .map(line => line.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k] ?? '') : m)))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 export const waLink = (mobile, text) => `https://wa.me/${/^\d{10}$/.test(mobile || '') ? '91' + mobile : ''}?text=${encodeURIComponent(text)}`;
 export const initials = n =>
   String(n || '?')

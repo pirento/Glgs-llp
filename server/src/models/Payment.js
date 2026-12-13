@@ -13,7 +13,7 @@ const s = new Schema(
     mode: { type: String, required: true },
     amount: int(),
     reference: { type: String, default: '' },
-    allocations: [{ _id: false, invoice_id: { type: Id, ref: 'Invoice' }, number: String, amount: int() }],
+    allocations: [{ _id: false, invoice_id: { type: Id, ref: 'Invoice' }, opening_id: { type: Id, ref: 'LedgerEntry' }, number: String, amount: int() }],
     note: { type: String, default: '' },
     cancelled: { type: Boolean, default: false },
     user_id: { type: Id, ref: 'User', required: true },

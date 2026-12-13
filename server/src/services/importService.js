@@ -276,7 +276,12 @@ export async function undoBatch(user, id) {
       if (await GirviPayment.exists({ girvi_id: { $in: ids } }).session(session))
         throw bad('Is batch ki girvi par len-den ho chuka hai, ab wapas nahi le sakte');
       await Girvi.deleteMany({ import_batch: b._id }, { session });
-    } else await LedgerEntry.deleteMany({ import_batch: b._id }, { session });
+    } else {
+      const ids = (await LedgerEntry.find({ import_batch: b._id }, '_id').session(session).lean()).map(e => e._id);
+      if (await LedgerEntry.exists({ opening_id: { $in: ids } }).session(session))
+        throw bad('Is batch ke udhaar par jama ho chuka hai, ab wapas nahi le sakte');
+      await LedgerEntry.deleteMany({ import_batch: b._id }, { session });
+    }
     b.undone = true;
     await b.save({ session });
     await audit(user, 'import_undo', 'import', b._id, { kind: b.kind, rows: b.rows_count }, session);

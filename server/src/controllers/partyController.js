@@ -2,7 +2,7 @@ import * as svc from '../services/partyService.js';
 import { ok, sureDelete } from '../utils/http.js';
 export async function list(req, res) {
   const r = await svc.listParties(req.query);
-  ok(res, r.rows, { total: r.total, page: r.page, limit: r.limit });
+  ok(res, r.rows, { total: r.total, page: r.page, limit: r.limit, villages: r.villages });
 }
 export const create = async (req, res) => ok(res, await svc.createParty(req.user, req.body));
 export const get = async (req, res) => ok(res, await svc.partyProfile(req.params.id));

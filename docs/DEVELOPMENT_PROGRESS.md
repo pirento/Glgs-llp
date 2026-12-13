@@ -51,7 +51,7 @@ Checked every blueprint section against the app (`docs/PRODUCT_DEVELOPMENT_BLUEP
 - Bill register: filters for payment mode and metal; search also finds an exact rupee total.
 - Stock edit needs a reason; the audit keeps before / after values.
 - Payments register page (`/payments`) and Day book in the menu.
-- Bill form: camera QR scan of the stock label fills a line (HUID, weight, purity).
+- Bill form: camera QR scan of the stock label fills a line (HUID, weight, purity). (Removed in Phase 11 at the owner's request.)
 - Party statement: date range with opening balance.
 - Dashboard alerts: pieces on approval over 7 days; karigar holding metal with no entry for 30 days.
 - Request ID on every answer (`X-Request-Id`, also in error JSON and server error logs).
@@ -66,6 +66,25 @@ Checked every blueprint section against the app (`docs/PRODUCT_DEVELOPMENT_BLUEP
 - Fixed on the way: the server never read `server/.env` (deploy guide said to fill it). It now loads it at start (`process.loadEnvFile`; shell values win; Node 20.12+).
 - Tests: server 48/48 (part return, forgot/reset); e2e 13/13 (part return screen, forgot / reset screens).
 
+## Phase 11 notes (owner's issue list, 17 items, Dec 2026)
+
+Decisions taken where the list left them open (owner can change each in Settings):
+
+- **PAN (1):** asked only when the **cash** in one bill is above `rules.pan_limit` (default ₹2 lakh). Settings → Niyam → "PAN kab maange" can switch to the bill total. CA still to confirm the limit.
+- **Girvi (4):** new girvi stays off until the owner turns on Settings → Girvi (licence). New field `girvi.default_rate` (% per month) fills the form; 0 = type it each time. Girvi page shows the owner a link to switch it on.
+- **Jama on old udhaar (9):** money goes to the oldest open item first (bills and old udhaar entries together); "Ek bill par" / "Kai bills mein baanto" pick by hand. Old udhaar entries (imported or added by hand, `ref_type: 'opening'`) are now open items too: a payment part points at them with `opening_id`, so each one's baaki goes down. Import undo is refused once a jama sits on its udhaar.
+- **Menu order (15, 17):** Dashboard alone on top, then Naya banao (one "Naya bill / quotation" button + purana gold), Roz ka kaam (rate, udhaar, grahak, bills, payments), Khata / maal, Record, Owner.
+
+Done:
+
+- 80 mm thermal (2): a separate one-column receipt (`components/Receipt.jsx`), paper set to 80 mm while it is on. Udhaar print (10): "Udhaar print" (A4) and "Udhaar 80mm" on the grahak page list every open bill / old udhaar with jama and the total.
+- Udhaar by hand (3): "+ Udhaar jodo" on the Udhaar page and the grahak page (`POST /udhaar`); owner can remove a hand entry with no jama.
+- One New button with Bill / Quotation chosen inside the form (5). Rate board: 24K fills 22K / 18K / 14K at 91.6 / 75 / 58.5 % (Settings → `rate_auto`) (6). Rate history Delete for the owner; deleting the latest entry puts the board back (7). Camera QR scan removed from bill form and stock; labels keep the QR for a USB scanner (8).
+- Grahak list filters (11): gaon (new `village` field), type (new `kind`: grahak / party / karigar), udhaar baaki, chalu girvi, search also in pata.
+- WhatsApp (12): bill message in the owner's format (multi-line, address, "Kripya seva ka avsar..."); a line whose field is empty is left out. Same rule for udhaar / girvi messages.
+- Menu collapses to icons (13, saved per device); Light / Dark / phone setting via "Rang" in the menu (14); Dashboard key numbers above the alerts (16).
+- Tests: server 51/51 (new: hand udhaar + oldest-first jama, party filters, rate history delete, PAN by cash / bill); e2e 18/18 (new: 24K auto-fill, thermal receipt, hand udhaar + jama + 80 mm print, party filters, one New button + menu collapse + theme).
+
 ## Deploy notes (Hostinger Business hosting)
 
 - Live site: `https://pirento-blank.online` (was the temporary `full-lightcoral-opossum-36.hostingersite.com`; Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.
@@ -75,4 +94,5 @@ Checked every blueprint section against the app (`docs/PRODUCT_DEVELOPMENT_BLUEP
 ## Open questions for the owner
 
 - Installable PWA, printer + scanner models (see blueprint map).
+- CA: confirm the PAN limit and cash vs bill-total rule (Settings → Niyam). Girvi licence + default byaaj dar before turning on new girvi.
 - Set `APP_URL=https://pirento-blank.online` in hPanel before turning on password-reset email (`SMTP_URL`).

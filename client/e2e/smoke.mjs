@@ -202,6 +202,14 @@ await step('one New button: bill or quotation inside; menu collapse; light / dar
   await click('« Menu chhota karo');
   await page.waitForSelector('.shell.small');
   await page.locator('.collapse-btn').click();
+  // phone: the menu opens and closes from one button; "Menu chhota karo" is not shown there
+  await page.setViewportSize({ width: 412, height: 800 });
+  await page.locator('button.menu-btn').click();
+  await page.waitForSelector('button.menu-btn:has-text("Band karo")');
+  if (await page.locator('.collapse-btn').isVisible()) throw new Error('collapse button on phone');
+  await page.locator('button.menu-btn').click();
+  await page.waitForSelector('.side a.nav', { state: 'hidden' });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('button:has-text("Rang:")').click();
   if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== 'light') throw new Error('theme');
 });

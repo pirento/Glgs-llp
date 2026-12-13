@@ -1011,7 +1011,8 @@ table.lines select {
   .shell.small .side.open a.nav {
     justify-content: flex-start;
   }
-  .side.open > :not(.brand):not(.menu-btn):not([hidden]) {
+  /* phone menu open: show the menu, but never "Menu chhota karo" (that is only for the computer's side menu) */
+  .side.open > :not(.brand):not(.menu-btn):not(.collapse-btn):not([hidden]) {
     display: block;
     flex: 1 1 100%;
   }
@@ -2725,12 +2726,6 @@ a.dstat:hover b {
     background: var(--ink);
     color: var(--paper);
     border-color: var(--ink);
-  }
-}
-/* phone menu: "Menu chhota karo" is only for the computer's side menu */
-@media (max-width: 860px) {
-  .side.open > .collapse-btn {
-    display: none;
   }
 }
 

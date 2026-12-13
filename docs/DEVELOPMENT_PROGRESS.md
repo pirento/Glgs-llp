@@ -66,7 +66,13 @@ Checked every blueprint section against the app (`docs/PRODUCT_DEVELOPMENT_BLUEP
 - Fixed on the way: the server never read `server/.env` (deploy guide said to fill it). It now loads it at start (`process.loadEnvFile`; shell values win; Node 20.12+).
 - Tests: server 48/48 (part return, forgot/reset); e2e 13/13 (part return screen, forgot / reset screens).
 
+## Deploy notes (Hostinger Business hosting)
+
+- Live test site: `full-lightcoral-opossum-36.hostingersite.com` (Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.
+- Hostinger's loader `require()`s the entry file, so `server/src/server.js` must have no top-level `await` (it failed with `ERR_REQUIRE_ASYNC_MODULE`). Startup now runs in `connectDb().then(...)`.
+- The app reads only `MONGODB_URI` (user and password inside it, database `/glgs`); separate `MONGODB_USERNAME` / `MONGODB_PASSWORD` are not used. Production also needs `JWT_SECRET` (32+ chars) and `SETUP_KEY`.
+
 ## Open questions for the owner
 
 - Installable PWA, printer + scanner models (see blueprint map).
-- Node hosting for the app (Atlas is the database): a VPS (Hostinger VPS etc.), Render or Railway. Hostinger shared hosting cannot run it.
+- Custom domain for the live site (now on a free temporary Hostinger address).

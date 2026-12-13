@@ -6,18 +6,27 @@ import { logger } from './utils/logger.js';
 import { startJobs, stopJobs } from './jobs/index.js';
 
 checkProdEnv();
-await connectDb();
-const server = createApp().listen(env.port, () => logger.info(`GLGS server chal raha hai: http://localhost:${env.port}`));
-startJobs();
+// No top-level await: Hostinger's loader require()s this file, and require() cannot load ESM with top-level await.
+let server;
+connectDb()
+  .then(() => {
+    server = createApp().listen(env.port, () => logger.info(`GLGS server chal raha hai: http://localhost:${env.port}`));
+    startJobs();
+  })
+  .catch(e => {
+    logger.error('MongoDB connect nahi hua', { err: String(e?.stack || e) });
+    process.exit(1);
+  });
 
 process.on('unhandledRejection', e => logger.error('unhandledRejection', { err: String(e?.stack || e) }));
 for (const sig of ['SIGTERM', 'SIGINT'])
   process.on(sig, () => {
     logger.info(`${sig}: band ho raha hai`);
     stopJobs();
-    server.close(async () => {
+    const done = async () => {
       await disconnectDb();
       process.exit(0);
-    });
+    };
+    server ? server.close(done) : done();
     setTimeout(() => process.exit(1), 10000).unref();
   });

@@ -1502,6 +1502,13 @@ body.has-overlay {
   flex: 1;
   min-height: 54px;
 }
+/* last row on page 1 of a two-page bill */
+.inv table.items tr.cont td {
+  text-align: center;
+  font-style: italic;
+  color: #5c6b70;
+  border-top: 1px solid var(--b);
+}
 .inv .assure {
   font-size: 10.5px;
   margin: 6px 0 0;

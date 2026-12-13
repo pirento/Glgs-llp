@@ -109,8 +109,8 @@ Done:
 
 - Every invoice printed at least 2 pages: "Hamara Bharosa" (assurance) always had its own page. It is now one line under the bill, above the declaration (Settings label updated).
 - Print is tighter than the screen: smaller cell padding, HUID on the item's own line, widest column for the terms, A4 margin 8 mm top/bottom (10 mm sides). Bills with more than 8 lines (items + old gold) use a compact layout (class `dense`).
-- A bill that needs two pages breaks between item rows, never inside a row, the old gold block, the totals, or the bank / terms / signature box; table headers repeat on page 2.
-- Measured (A4 PDF, with one old gold line and payments): 1–10 lines = 1 page, 11–50 lines = 2 pages. Only a bill with more than about 50 lines goes to 3 pages. Credit notes still print on their own page after the bill.
+- **Two proper pages, not a cut:** a bill longer than one page is split by the app itself (`InvoiceDoc`), not by the printer. Page 1: full shop header with "Page 1 / 2", customer, the items that fit, and a last row "Aage page 2 par jaari…". Page 2: its own shop header (invoice no., date, grahak, "Page 2 / 2"), the other items with the total, old gold, totals, bank / terms / signature. How many items go on page 1 is estimated from the text: a long name that wraps counts as two rows (one page: up to 12 rows; page 1 of two: up to 34 rows).
+- Measured (A4 PDF, with one old gold line and payments): normal names 1–10 lines = 1 page, 11–40 lines = 2 pages; long names (wrapping) 1–5 = 1 page, 6–25 = 2 pages. Only bigger bills go to a 3rd page. Credit notes still print on their own page after the bill.
 
 ## Deploy notes (Hostinger Business hosting)
 

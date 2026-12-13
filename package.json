@@ -4,6 +4,7 @@
   "description": "",
   "main": "services/gateway/index.js",
   "scripts": {
+    "build": "cd client && npm ci --include=dev && npm run build && cd ../server && npm ci --omit=dev",
     "test": "node --test test/*.test.js",
     "start": "node services/gateway/index.js",
     "start:gateway": "MODE=gateway node services/gateway/index.js",

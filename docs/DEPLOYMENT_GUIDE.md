@@ -15,6 +15,21 @@ MongoDB must be a **replica set** (transactions). The old MySQL app keeps runnin
 
 Pick the Atlas region nearest to the shop (Mumbai `ap-south-1`). In Atlas → Network Access allow only the server's IP.
 
+## 1b. Hostinger Business / Cloud web hosting (Node.js app from GitHub)
+
+hPanel → Websites → add a website → Node.js app from GitHub, repository `pirento/Glgs-llp`, branch `main`:
+
+| Setting         | Value                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------- |
+| Node.js version | 22                                                                                      |
+| Framework       | Express (or Other)                                                                      |
+| Root directory  | `.` (repo root)                                                                         |
+| Build script    | `build` (root `package.json`: builds `client/` and installs `server/`)                  |
+| Entry file      | `server/src/server.js`                                                                  |
+| Env variables   | `NODE_ENV`, `APP_URL`, `MONGODB_URI`, `JWT_SECRET`, `SETUP_KEY` (+ optional ones below) |
+
+Every push to `main` builds and deploys again. In Atlas → Network Access allow the hosting server's outgoing IP (or `0.0.0.0/0` with a long database password).
+
 ## 2. Server setup (Node 22)
 
 ```bash

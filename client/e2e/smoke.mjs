@@ -172,6 +172,29 @@ await step('udhaar by hand, jama pays it, 80mm udhaar print', async () => {
   const t = await page.locator('.rcpt').textContent();
   if (!t.includes('P-7') || !t.includes('KUL UDHAAR') || !t.includes('3,000.00')) throw new Error('udhaar receipt');
 });
+await step('dashboard galla: entries of the day, din band with the expected cash shows "barabar"', async () => {
+  await page.goto(B + '/');
+  await page.waitForSelector('.galla');
+  await page.waitForSelector('.dmain td:has-text("Udhaar jama")');
+  // the three lists: open quotations, the most urgent udhaar, the latest bills
+  await page.waitForSelector('a.dquote:has-text("Khuli quotation")');
+  await page.waitForSelector('.dmain section:has-text("Sabse zaroori udhaar") td a:has-text("Mohan Lal")');
+  await page.waitForSelector('.dmain section:has-text("Haal ke bill") tbody tr');
+  // a cash kharcha shows in the entries and is part of the galla before the count
+  await click('Kharcha likho');
+  await page.fill('#kh-amount', '50');
+  await page.fill('#kh-note', 'Chai');
+  await click('Kharcha save karo');
+  await page.waitForSelector('.dmain td:has-text("Kharcha") .sub:has-text("Chai")');
+  const expected = (await page.locator('.galla-main b').textContent()).replace(/[₹,]/g, '');
+  await page.fill('#din-cash', expected);
+  await click('Hisaab milao');
+  await page.waitForSelector('.dinband .ok:has-text("Hisaab barabar")');
+  await click('Kal');
+  await page.waitForSelector('h1:has-text("Galla:")');
+  // yesterday was never counted, today's count does not change yesterday's morning cash
+  await page.waitForSelector('.galla-main small:has-text("Subah ka cash abhi pata nahi")');
+});
 await step('party filters: gaon and udhaar baaki', async () => {
   await page.goto(B + '/parties?village=Rampur&has=udhaar');
   await page.waitForSelector('td a:has-text("Mohan Lal")');
@@ -229,25 +252,31 @@ await step('settings save', async () => {
   await page.waitForSelector('.savebar .msg-ok');
 });
 await step('signature upload in Settings; old bill shows signature and stamp', async () => {
-  // a pen stroke on white paper, drawn in the page, stands in for a photo of a signature
+  // a phone-like photo: square, paper shaded from light to grey, one pen stroke in the middle
   const png = await page.evaluate(() => {
     const c = document.createElement('canvas');
     c.width = 300;
-    c.height = 100;
+    c.height = 300;
     const g = c.getContext('2d');
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, 300, 100);
-    g.strokeStyle = '#123';
+    const shade = g.createLinearGradient(0, 0, 300, 300);
+    shade.addColorStop(0, '#d8d4cc');
+    shade.addColorStop(1, '#8c8780');
+    g.fillStyle = shade;
+    g.fillRect(0, 0, 300, 300);
+    g.strokeStyle = '#1e2878';
     g.lineWidth = 6;
     g.beginPath();
-    g.moveTo(20, 70);
-    g.bezierCurveTo(80, 0, 160, 120, 280, 30);
+    g.moveTo(20, 170);
+    g.bezierCurveTo(80, 100, 160, 220, 280, 130);
     g.stroke();
     return c.toDataURL('image/png').split(',')[1];
   });
   await page.goto(B + '/settings');
   await page.setInputFiles('#s-shop-signature', { name: 'sign.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await page.waitForSelector('img.sign-preview');
+  // cropped to the ink, not the whole shaded photo
+  const [w, h] = await page.$eval('img.sign-preview', i => [i.naturalWidth, i.naturalHeight]);
+  if (w < 2 * h) throw new Error(`signature not cropped to the ink: ${w}x${h}`);
   await click('Settings save karo');
   await page.waitForSelector('.savebar .msg-ok');
   await page.goto(billUrl);

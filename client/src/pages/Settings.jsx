@@ -140,31 +140,53 @@ const FIELDS = {
 async function toSignature(file) {
   const img = await createImageBitmap(file);
   const k = Math.min(1, 1600 / img.width);
+  const W = Math.round(img.width * k),
+    H = Math.round(img.height * k);
   const c = document.createElement('canvas');
-  c.width = Math.round(img.width * k);
-  c.height = Math.round(img.height * k);
+  c.width = W;
+  c.height = H;
   const g = c.getContext('2d');
-  g.drawImage(img, 0, 0, c.width, c.height);
-  const d = g.getImageData(0, 0, c.width, c.height),
-    p = d.data;
-  let x0 = c.width,
-    y0 = c.height,
-    x1 = -1,
-    y1 = -1;
+  g.fillStyle = '#fff'; // a see-through PNG counts as white paper
+  g.fillRect(0, 0, W, H);
+  g.drawImage(img, 0, 0, W, H);
+  // Paper brightness near each point: shrink the photo a lot and stretch it back. Thin pen lines vanish in
+  // the shrink, so a shadow or a dim corner counts as paper, not ink (a fixed cut-off greyed the whole photo).
+  // Halve five times (one big shrink samples only a few pixels, and a sample on ink makes a dark "paper").
+  const bgc = document.createElement('canvas');
+  bgc.width = W;
+  bgc.height = H;
+  const bg = bgc.getContext('2d');
+  bg.drawImage(c, 0, 0);
+  let sw = W,
+    sh = H;
+  for (let n = 0; n < 5; n++) {
+    const [nw, nh] = [Math.max(1, sw >> 1), Math.max(1, sh >> 1)];
+    bg.drawImage(bgc, 0, 0, sw, sh, 0, 0, nw, nh);
+    [sw, sh] = [nw, nh];
+  }
+  bg.drawImage(bgc, 0, 0, sw, sh, 0, 0, W, H);
+  const lumOf = (q, i) => 0.3 * q[i] + 0.59 * q[i + 1] + 0.11 * q[i + 2];
+  const d = g.getImageData(0, 0, W, H),
+    p = d.data,
+    b = bg.getImageData(0, 0, W, H).data;
+  const rows = new Uint32Array(H),
+    cols = new Uint32Array(W);
   for (let i = 0; i < p.length; i += 4) {
-    const lum = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
-    // paper (light) goes clear, ink (dark) stays; in between fades so the edges stay smooth
-    p[i + 3] = Math.round(p[i + 3] * Math.min(1, Math.max(0, (190 - lum) / 70)));
+    // ink = clearly darker than the paper around it; in between fades so the edges stay smooth
+    p[i + 3] = Math.round(255 * Math.min(1, Math.max(0, (lumOf(b, i) - lumOf(p, i) - 25) / 45)));
     if (p[i + 3] > 60) {
-      const x = (i / 4) % c.width,
-        y = Math.floor(i / 4 / c.width);
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y);
-      y1 = Math.max(y1, y);
+      rows[Math.floor(i / 4 / W)]++;
+      cols[(i / 4) % W]++;
     }
   }
-  if (x1 < 0) throw new Error('Photo mein sign nahi mila: safed kagaz par gaadhe pen se sign karke photo lo');
+  // crop to the ink; a row or column with only a speck or two of dirt does not count
+  const first = a => a.findIndex(n => n > 2),
+    last = a => a.findLastIndex(n => n > 2);
+  const x0 = first(cols),
+    x1 = last(cols),
+    y0 = first(rows),
+    y1 = last(rows);
+  if (x0 < 0 || y0 < 0) throw new Error('Photo mein sign nahi mila: safed kagaz par gaadhe pen se sign karke photo lo');
   g.putImageData(d, 0, 0);
   const w = x1 - x0 + 9,
     h = y1 - y0 + 9,
@@ -180,6 +202,7 @@ async function toSignature(file) {
 function ImgField({ id, name, value }) {
   const [v, setV] = useState(value || '');
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
   return (
     <>
       <input type="hidden" name={name} value={v} />
@@ -190,8 +213,12 @@ function ImgField({ id, name, value }) {
         accept="image/*"
         onChange={async e => {
           setErr('');
+          setNote('');
           try {
-            if (e.target.files[0]) setV(await toSignature(e.target.files[0]));
+            if (e.target.files[0]) {
+              setV(await toSignature(e.target.files[0]));
+              setNote('Sign taiyaar. Ab neeche "Settings save karo" dabao, tabhi bill par chhapega.');
+            }
           } catch (x) {
             setErr(x.message);
           }
@@ -199,10 +226,18 @@ function ImgField({ id, name, value }) {
         }}
       />
       {v && (
-        <button type="button" className="btn small" onClick={() => setV('')}>
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => {
+            setV('');
+            setNote('Ab neeche "Settings save karo" dabao.');
+          }}
+        >
           Signature hatao
         </button>
       )}
+      {note && <p className="msg-ok">{note}</p>}
       {err && <p className="err">{err}</p>}
     </>
   );

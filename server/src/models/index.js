@@ -19,3 +19,4 @@ export * from './AuditLog.js';
 export * from './IdempotencyKey.js';
 export * from './AiDraft.js';
 export * from './BackupLog.js';
+export * from './DayClose.js';

@@ -126,6 +126,14 @@ Done:
 - The owner's signature photo was cleaned for upload outside the repo; it is not committed.
 - Fix (owner: "stamp lag gaya par signature nahi laga"): phone photos have shaded paper. The first version used one fixed brightness cut-off, so the shade counted as ink: the "signature" became the whole grey photo with a tiny sign in the middle. Now each point is compared with the paper brightness around it (the photo shrunk in halves and stretched back), rows/columns with only a speck or two are ignored when cropping, and a see-through PNG counts as white paper. After a photo is chosen the field says to press "Settings save karo" (nothing is saved before that). The e2e uses a shaded square photo and checks the saved sign is cropped to the ink.
 
+## Phase 17 notes (owner: dashboard redesign, "Plan B" galla view, Dec 2026)
+
+- Three dashboard designs were shown on a design canvas (A: "aaj ka kaam" to-do list, B: galla / counter view, C: month view for the owner). The owner chose **B**. A was built first and is kept in git history (commit 5c7fa90) in case parts of it are wanted later.
+- The dashboard is now one day (Aaj / Kal / any date): a dark "galla" box with the cash that should be in the drawer (morning cash + cash in − cash out), cash in, UPI / bank in (not in the drawer) and cash out with its reasons; every payment of the day in a table (time, what, cash, UPI / bank, totals); sale, gold / chandi sold, old gold bought, gold and chandi in stock, total udhaar; the rate board as tiles; "Din band karo".
+- **Din band karo** (new): count the drawer and save it (`POST /dashboard/close`, model `DayClose`, one per date; counting again replaces it; CA cannot). The app shows "barabar" or the gap (kam / zyada). The next day's morning cash = the last count + the cash of any days after it that were not counted. Until the first count the box says the morning cash is not known and shows only the day's cash in − out.
+- Removed from the dashboard (still in their own pages / reports): the 7-day sale chart, girvi and advance cards, the udhaar top-5 list, latest bills, the date range. The dashboard API no longer sends them.
+- Not built: "Kharcha likho" (shop expenses). It needs a new kind of payment that every report would have to count; left for when the owner asks.
+
 ## Deploy notes (Hostinger Business hosting)
 
 - Live site: `https://pirento-blank.online` (was the temporary `full-lightcoral-opossum-36.hostingersite.com`; Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.

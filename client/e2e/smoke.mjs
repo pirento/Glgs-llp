@@ -172,16 +172,18 @@ await step('udhaar by hand, jama pays it, 80mm udhaar print', async () => {
   const t = await page.locator('.rcpt').textContent();
   if (!t.includes('P-7') || !t.includes('KUL UDHAAR') || !t.includes('3,000.00')) throw new Error('udhaar receipt');
 });
-await step('dashboard: rate strip, 4 quick buttons, udhaar grahak in "Aaj ka kaam" with Call + WhatsApp', async () => {
+await step('dashboard galla: entries of the day, din band with the expected cash shows "barabar"', async () => {
   await page.goto(B + '/');
-  await page.waitForSelector('.drate:has-text("Rate badlo")');
-  if ((await page.locator('.dquick a').count()) !== 4) throw new Error('quick buttons');
-  const row = page.locator('.dtodo .trow:has-text("Mohan Lal")');
-  await row.locator('a[href="tel:9812345670"]').waitFor();
-  await row.locator('a.wa').waitFor();
-  await click('7 din');
-  await page.waitForURL(/from=/);
-  await page.waitForSelector('h1:has-text("Hisaab:")');
+  await page.waitForSelector('.galla');
+  await page.waitForSelector('.dmain td:has-text("Udhaar jama")');
+  const expected = (await page.locator('.galla-main b').textContent()).replace(/[₹,]/g, '');
+  await page.fill('#din-cash', expected);
+  await click('Hisaab milao');
+  await page.waitForSelector('.dinband .ok:has-text("Hisaab barabar")');
+  await click('Kal');
+  await page.waitForSelector('h1:has-text("Galla:")');
+  // yesterday was never counted, today's count does not change yesterday's morning cash
+  await page.waitForSelector('.galla-main small:has-text("Subah ka cash abhi pata nahi")');
 });
 await step('party filters: gaon and udhaar baaki', async () => {
   await page.goto(B + '/parties?village=Rampur&has=udhaar');

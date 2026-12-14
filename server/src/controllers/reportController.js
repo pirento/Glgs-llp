@@ -1,10 +1,11 @@
 import { runReport, toCsv, REPORT_LIST } from '../services/reportService.js';
-import { dashboard } from '../services/dashboardService.js';
+import { dashboard, closeDay } from '../services/dashboardService.js';
 import { search } from '../services/searchService.js';
 import { User } from '../models/index.js';
 import { ok } from '../utils/http.js';
 
 export const dash = async (req, res) => ok(res, await dashboard(req.query, req.user));
+export const dayClose = async (req, res) => ok(res, await closeDay(req.body, req.user, req.ip));
 export const list = async (req, res) =>
   ok(res, {
     reports: REPORT_LIST,

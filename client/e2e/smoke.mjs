@@ -100,6 +100,21 @@ await step('bill with udhaar', async () => {
   const t = await page.locator('.doc').first().innerText();
   if (!t.includes('1,23,600.00') || !t.includes('73,600.00')) throw new Error('bill total / balance wrong');
 });
+await step('draft: adhura bill Back par Draft bill mein; kholo; hatao', async () => {
+  await page.goto(B + '/new/invoice');
+  await page.fill('#c-name', 'Draft Wala');
+  await page.locator('input[placeholder="0.000"]').first().fill('5');
+  await page.goBack();
+  await page.goto(B + '/drafts');
+  await page.waitForSelector('td:has-text("Draft Wala")');
+  if ((await page.locator('main tbody tr').count()) !== 1) throw new Error('the saved bill left a draft behind');
+  await click('Kholo');
+  await page.waitForURL(/\/new\/invoice$/);
+  if ((await page.inputValue('#c-name')) !== 'Draft Wala') throw new Error('draft not filled back');
+  await page.goto(B + '/drafts');
+  await click('Hatao');
+  await page.waitForSelector('text=Koi adhura bill nahi hai');
+});
 await step('jama against the bill', async () => {
   await page.goto(B + '/udhaar');
   await page.locator('a:has-text("Ramesh")').first().click();
@@ -308,6 +323,7 @@ await step('every screen opens', async () => {
     '/',
     '/new/quotation',
     '/new/purchase',
+    '/drafts',
     '/bills',
     '/quotations',
     '/purchases',

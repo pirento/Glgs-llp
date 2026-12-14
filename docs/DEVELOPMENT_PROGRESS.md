@@ -136,6 +136,11 @@ Done:
 - **Kharcha likho** (owner: "kuch bacha hai to bana do"): today's shop expense (chai, majdoori, bijli...) with amount, mode (cash from the galla / UPI / bank) and what it was for (required). It is a payment with source `kharcha`, direction out, no party and no khata entry (`POST /kharcha`, number `KH/<FY>/n`, CA cannot), so the galla, day book, cash book and payment register count it with no report change. A wrong one: the owner presses "Hatao" on its dashboard row (the usual DELETE confirm; audit keeps a copy).
 - Owner: "Kharcha likho upar theek nahi lag raha, niche kar do". The button left the top toolbar (only "+ Naya bill" and "Purana gold kharid" stay there); a "Dukaan ka kharcha" card now sits in the right column just above "Din band karo" (today only), and the form opens in that card in one column.
 
+## Phase 18 notes (owner: draft bill, Dec 2026)
+
+- Owner: "bill bana rahe hon aur back ho jaye to hate na, draft section mein jaye, wahan se delete kar sakein". A new bill or quotation is copied to a draft on every change once something is typed (customer, item line or purana gold line); Back, another menu item or closing the tab loses nothing. Menu "Naya banao" → **Draft bill** (`/drafts`, count badge): when, bill / quotation, grahak, gehne + gross; **Kholo** opens the same form filled back, **Hatao** deletes after a confirm. Saving the bill removes its draft. Editing a saved bill makes no draft.
+- Drafts live in the browser (`localStorage`, one list per user), not in the database: no server change, nothing half-made in reports. Limit: a draft started on the shop PC is not seen on a phone. Move to the server only if the owner asks for that.
+
 ## Outside copy check (Dec 2026)
 
 - Owner shared `Glgs-llp-main.zip` (said a developer is building on it). Every file matches commit `7db9496` (PR #27 merge, 13-12-2026) exactly: no new work in it. It lacks PR #28 / #29 (signature + stamp, galla dashboard, din band, kharcha). A full project write-up for that developer (screens, design, tech, issues) is the doc "GLGS Jewellers app: poora project aur zip project se tulna". Anyone working on the app must clone GitHub `main`, not the zip; pushing the zip's code to `main` would roll the live site back.

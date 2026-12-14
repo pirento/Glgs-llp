@@ -7,6 +7,7 @@ import { signedOut } from '../features/auth/authSlice.js';
 import { useMe } from '../hooks/useMe.js';
 import { Icon } from '../components/ui.jsx';
 import SearchResult from '../components/SearchResult.jsx';
+import { listDrafts } from '../utils/drafts.js';
 
 // Menu: Dashboard first, then one box per kind of work, most used on top. w = hidden for CA (read-only), o = owner only.
 const MENU = [
@@ -17,6 +18,7 @@ const MENU = [
     [
       ['/new/invoice', 'bill', 'Naya bill / quotation', 'cta'],
       ['/new/purchase', 'oldgold', 'Purana gold kharid'],
+      ['/drafts', 'clip', 'Draft bill'],
     ],
   ],
   [
@@ -86,6 +88,7 @@ export default function AppLayout() {
     applyTheme(theme);
   }, [theme]);
   const [badge, setBadge] = useState(0);
+  const [drafts, setDrafts] = useState(0);
   const mainRef = useRef(null);
   const allowed = f => (f === 'o' ? isOwner : f === 'w' ? canWrite : true);
 
@@ -103,6 +106,12 @@ export default function AppLayout() {
     window.addEventListener('udhaar-changed', load);
     return () => window.removeEventListener('udhaar-changed', load);
   }, [loc.pathname]);
+  useEffect(() => {
+    const load = () => setDrafts(listDrafts(user.id).length);
+    load();
+    window.addEventListener('drafts-changed', load);
+    return () => window.removeEventListener('drafts-changed', load);
+  }, [user.id]);
   // Phone: tables turn into cards; each cell shows its column name from the header.
   // Excel-style sheets (.xl) stay a grid and scroll sideways instead.
   useEffect(() => {
@@ -179,6 +188,7 @@ export default function AppLayout() {
                   <span>
                     {label}
                     {to === '/udhaar' && badge > 0 && <b className="badge"> {badge}</b>}
+                    {to === '/drafts' && drafts > 0 && <b className="badge"> {drafts}</b>}
                   </span>
                 </NavLink>
               ))}

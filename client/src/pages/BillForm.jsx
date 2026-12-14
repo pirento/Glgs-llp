@@ -1,6 +1,7 @@
 // New bill or quotation (/new/invoice, /new/quotation), or owner edits a saved one (/bills/:id/edit).
 // Item lines, purana gold lines, customer, advance / rate fix, payments, a live total from the server (same calc
 // as saving), a print preview, then save. A prefill can come from the advance page or stock (router state).
+// A new bill is kept as a draft while typed (Draft bill page); router state { draft } opens one again.
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../services/api.js';
@@ -10,6 +11,7 @@ import InvoiceDoc, { COPIES } from '../components/InvoiceDoc.jsx';
 import PartyPick from '../components/PartyPick.jsx';
 import { GOLD_PURITIES, SILVER_PURITIES, inWords } from '../utils/calc.js';
 import { M, W, dmy, today, MODES, MODE_NAME, rs } from '../utils/format.js';
+import { dropDraft, getDraft, hasWork, putDraft } from '../utils/drafts.js';
 
 const newLine = metal => ({
   metal,
@@ -75,6 +77,7 @@ export default function BillForm() {
   const [showPv, setShowPv] = useState(false);
   const [loadErr, setLoadErr] = useState(null);
   const seq = useRef(0);
+  const draftId = useRef(null);
 
   // load: rates, settings, the bill (edit) or a prefill
   useEffect(() => {
@@ -90,6 +93,12 @@ export default function BillForm() {
         setSt(fromBill(bill));
       } else {
         setKind(kindParam === 'quotation' ? 'quotation' : 'invoice');
+        const d = loc.state?.draft && getDraft(user.id, loc.state.draft);
+        draftId.current = d ? d.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        if (d) {
+          setKind(d.kind);
+          return setSt(d.st);
+        }
         const p = loc.state?.prefill;
         const s0 = blank();
         if (p) {
@@ -101,7 +110,15 @@ export default function BillForm() {
       }
     })().catch(setLoadErr);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, kindParam]);
+  }, [id, kindParam, loc.state?.draft]);
+
+  // Every change of a new bill goes to its draft at once, so Back / closing the tab loses nothing.
+  useEffect(() => {
+    if (edit || id || !st || !draftId.current) return;
+    if (hasWork(st)) putDraft(user.id, { id: draftId.current, kind, st });
+    else if (getDraft(user.id, draftId.current)) dropDraft(user.id, draftId.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st, kind]);
 
   const mobile = st?.customer.mobile;
   // Advances this customer can use in this bill (invoice only). An edited bill sees its own use as still free.
@@ -252,6 +269,8 @@ export default function BillForm() {
         s = { ...s, advance: { ...s.advance, amount: rs(p.advance?.amount || 0) || '0' } };
       }
       const r = edit ? await api.put('/invoices/' + edit.id, body(s)) : await api.post('/invoices', body(s));
+      if (draftId.current) dropDraft(user.id, draftId.current);
+      draftId.current = null; // a late preview update must not bring the draft back
       nav('/bills/' + (r.id || edit.id));
     } catch (x) {
       setErr(x.message);
@@ -397,6 +416,7 @@ export default function BillForm() {
               {label}
             </label>
           ))}
+          {hasWork(st) && <span className="muted">Adhura bill apne aap Draft bill mein rakha ja raha hai.</span>}
         </div>
       )}
       {edit && (

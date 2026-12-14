@@ -98,7 +98,9 @@ describe('bill, udhaar, payment allocation, edit, cancel, return', () => {
     expect(b6.number).not.toBe(b5.number);
   });
   test('chandi: one rate whatever purity comes in; brand kept for the print', async () => {
-    const p = data(await staff('post', '/invoices/preview', { lines: [{ metal: 'silver', purity: '925', brand: 'Sill', gross: '10.000', making: '0' }], customer: ram }));
+    const p = data(
+      await staff('post', '/invoices/preview', { lines: [{ metal: 'silver', purity: '925', brand: 'Sill', gross: '10.000', making: '0' }], customer: ram }),
+    );
     expect(p.lines[0].purity).toBe('999');
     expect(p.lines[0].brand).toBe('Sill');
     expect(p.lines[0].rate).toBe(12000);

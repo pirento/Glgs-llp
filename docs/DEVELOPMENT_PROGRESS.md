@@ -136,6 +136,10 @@ Done:
 - **Kharcha likho** (owner: "kuch bacha hai to bana do"): today's shop expense (chai, majdoori, bijli...) with amount, mode (cash from the galla / UPI / bank) and what it was for (required). It is a payment with source `kharcha`, direction out, no party and no khata entry (`POST /kharcha`, number `KH/<FY>/n`, CA cannot), so the galla, day book, cash book and payment register count it with no report change. A wrong one: the owner presses "Hatao" on its dashboard row (the usual DELETE confirm; audit keeps a copy).
 - Owner: "Kharcha likho upar theek nahi lag raha, niche kar do". The button left the top toolbar (only "+ Naya bill" and "Purana gold kharid" stay there); a "Dukaan ka kharcha" card now sits in the right column just above "Din band karo" (today only), and the form opens in that card in one column.
 
+## Outside copy check (Dec 2026)
+
+- Owner shared `Glgs-llp-main.zip` (said a developer is building on it). Every file matches commit `7db9496` (PR #27 merge, 13-12-2026) exactly: no new work in it. It lacks PR #28 / #29 (signature + stamp, galla dashboard, din band, kharcha). A full project write-up for that developer (screens, design, tech, issues) is the doc "GLGS Jewellers app: poora project aur zip project se tulna". Anyone working on the app must clone GitHub `main`, not the zip; pushing the zip's code to `main` would roll the live site back.
+
 ## Deploy notes (Hostinger Business hosting)
 
 - Live site: `https://pirento-blank.online` (was the temporary `full-lightcoral-opossum-36.hostingersite.com`; Node 22, build script `build`, entry `server/src/server.js`, auto-deploy on push to `main`). The other site on the account belongs to another project; leave it alone.

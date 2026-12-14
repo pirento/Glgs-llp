@@ -3,7 +3,7 @@
 import mongoose from 'mongoose';
 import QRCode from 'qrcode';
 import { Invoice, Payment, LedgerEntry, AdvanceUse, CreditNote, User, Counter } from '../models/index.js';
-import { computeBill, toPaise, fyLabel, upiLink, inWords } from '../utils/calc.js';
+import { computeBill, saleLine, toPaise, fyLabel, upiLink, inWords } from '../utils/calc.js';
 import { bad, notFoundErr, MOBILE, GSTIN, PAN, MODES_IN, like, str } from '../utils/http.js';
 import { todayIST, addDays, daysBetween } from '../utils/dates.js';
 import { withTx } from '../utils/tx.js';
@@ -37,6 +37,7 @@ export function prepareInput(body, rates, settings, user, adv = null) {
     if (!rate) throw bad(`${l.metal} ${l.purity} ka aaj ka rate board par nahi hai`);
     return { ...l, rate, hsn: hsn(l.metal) };
   });
+  if (body.discount !== undefined) spreadDiscount(lines, toPaise(body.discount));
   const oldLines = (body.oldLines || []).map(o => {
     const board = o.metal === 'silver' ? rates.silver['999'] : rates.gold['24K'];
     const rate = ownerRate && o.rate ? toPaise(o.rate) : board;
@@ -49,6 +50,18 @@ export function prepareInput(body, rates, settings, user, adv = null) {
   if (payments.some(p => p.mode === 'advance')) throw bad('Advance upar "Advance / rate fix" se lagao');
   if (adv && toPaise(body.advance?.amount) > 0) payments.push({ mode: 'advance', amount: body.advance.amount });
   return { lines, oldLines, interState, gstBp: Number(settings.gst.rate_bp) || 300, payments };
+}
+
+// One discount for the whole bill (owner, Dec 2026): split over the lines by their amount, so every line's taxable
+// value (GSTR-1, HSN) stays right; the paisa left over goes to the biggest line.
+function spreadDiscount(lines, d) {
+  const amt = lines.map(l => saleLine({ ...l, discount: 0 }).amount);
+  const total = amt.reduce((s, a) => s + a, 0);
+  if (d < 0) throw bad('Discount minus mein nahi ho sakta');
+  if (d > total) throw bad('Discount gehno ki rakam se zyada hai');
+  const share = amt.map(a => (total ? Number((BigInt(d) * BigInt(a)) / BigInt(total)) : 0));
+  share[amt.indexOf(Math.max(...amt))] += d - share.reduce((s, x) => s + x, 0);
+  lines.forEach((l, i) => (l.discount = (share[i] / 100).toFixed(2)));
 }
 
 // The advance a bill wants to use: it must be this customer's, still open, and have the money / grams asked for.

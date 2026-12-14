@@ -97,6 +97,16 @@ describe('bill, udhaar, payment allocation, edit, cancel, return', () => {
     expect(b6.number).not.toBe(b4.number);
     expect(b6.number).not.toBe(b5.number);
   });
+  test('one discount for the whole bill is split over the lines by amount', async () => {
+    const two = { lines: [haar, { ...haar, gross: '3.000' }], customer: ram };
+    const before = data(await staff('post', '/invoices/preview', { ...two, discount: '0' }));
+    const p = data(await staff('post', '/invoices/preview', { ...two, discount: '999.99' }));
+    expect(p.lines.reduce((s, l) => s + l.discount, 0)).toBe(99999);
+    expect(p.taxable).toBe(before.taxable - 99999);
+    expect(p.lines[0].discount).toBeGreaterThan(p.lines[1].discount); // bigger line, bigger share
+    expect((await staff('post', '/invoices/preview', { ...two, discount: String(before.taxable) })).status).toBe(400); // far more than the bill
+    expect((await owner('post', '/invoices/preview', { ...two, discount: String(before.taxable / 100 + 1) })).status).toBe(400);
+  });
   test('chandi: one rate whatever purity comes in; brand kept for the print', async () => {
     const p = data(
       await staff('post', '/invoices/preview', { lines: [{ metal: 'silver', purity: '925', brand: 'Sill', gross: '10.000', making: '0' }], customer: ram }),

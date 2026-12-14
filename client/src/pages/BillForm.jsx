@@ -26,7 +26,6 @@ const newLine = (metal, S) => ({
   making: rs(S?.newbill?.[metal === 'gold' ? 'gold_making' : 'silver_making']),
   stone: '',
   hallmark: metal === 'gold' ? rs(S?.newbill?.hallmark) : '',
-  discount: '',
   rate: '',
   pcs: 1,
 });
@@ -43,6 +42,7 @@ const newOld = (metal, S) => ({
 const blank = S => ({
   customer: { name: '', mobile: '', address: '', gstin: '', pan: '', state_code: '' },
   b2b: false,
+  discount: '', // one for the whole bill; the server splits it over the lines
   lines: [newLine('gold', S)],
   oldLines: [],
   payments: [{ mode: 'cash', amount: '' }],
@@ -57,6 +57,7 @@ function fromBill(b) {
   return {
     customer: { ...blank().customer, ...d.input.customer },
     b2b: !!d.input.customer?.gstin,
+    discount: rs(d.calc.lines.reduce((s, l) => s + (l.discount || 0), 0)),
     lines: d.input.lines.map((l, i) => ({ ...newLine(l.metal), ...l, rate: d.calc.lines[i] ? rs(d.calc.lines[i].rate) : '' })),
     oldLines: (d.input.oldLines || []).map((o, i) => ({ ...newOld(o.metal), ...o, rate: d.calc.oldLines?.[i] ? rs(d.calc.oldLines[i].rate) : '' })),
     payments: d.calc.payments?.some(p => p.mode !== 'advance')
@@ -68,6 +69,8 @@ function fromBill(b) {
     rate_reason: d.input.rate_reason || '',
   };
 }
+// The bill discount the server put on the lines (all, or one metal's).
+const discOf = (p, metal) => p.lines.filter(l => !metal || l.metal_type === metal).reduce((s, l) => s + l.discount, 0);
 const expired = a => !!(a.rate && a.valid_till && a.status === 'chalu' && String(a.valid_till).slice(0, 10) < today());
 // The fixed rate fits a line of the same metal and purity, while there are grams left and the date has not passed.
 const fits = (a, l) => a && a.rate && a.metal === l.metal && a.purity === l.purity && a.left_mg > 0 && !expired(a);
@@ -187,6 +190,7 @@ export default function BillForm() {
     advance: kind === 'invoice' && s.advance ? { id: s.advance.id, amount: s.advance.amount } : undefined,
     note: s.note,
     rate_reason: s.rate_reason,
+    discount: s.discount || '0',
     edit_id: edit?.id,
   });
 
@@ -313,7 +317,10 @@ export default function BillForm() {
   const amounts = {};
   if (preview) {
     let li = 0;
-    st.lines.forEach((l, i) => l.gross && (amounts[i] = preview.lines[li++]?.amount));
+    st.lines.forEach((l, i) => {
+      const c = l.gross && preview.lines[li++];
+      if (c) amounts[i] = c.amount + c.discount; // before the bill discount, which shows once in Hisaab
+    });
     let oi = 0;
     st.oldLines.forEach((o, i) => o.gross && (amounts['o' + i] = preview.oldLines[oi++]));
   }
@@ -326,7 +333,7 @@ export default function BillForm() {
         <th key={h}>{h}</th>
       ))}
       <th className="wide">HUID</th>
-      {['Gross g', 'Stone/less g', 'Making', 'Making kitna', 'Pcs', 'Stone ₹', 'Hallmark ₹', 'Rate ₹/g', 'Discount ₹'].map(h => (
+      {['Gross g', 'Stone/less g', 'Making', 'Making kitna', 'Pcs', 'Stone ₹', 'Hallmark ₹', 'Rate ₹/g'].map(h => (
         <th key={h}>{h}</th>
       ))}
       <th className="n">Amount</th>
@@ -395,7 +402,6 @@ export default function BillForm() {
               </label>
             )}
           </td>
-          <td>{inp(`lines.${i}.discount`, { inputMode: 'decimal', 'aria-label': 'Discount ₹' })}</td>
           <td className="n">{amounts[i] != null ? M(amounts[i]) : '—'}</td>
           <td>
             <button type="button" className="btn small danger" aria-label="Line hatao" onClick={() => update(n => n.lines.splice(i, 1))}>
@@ -676,11 +682,14 @@ export default function BillForm() {
         </div>
         <div className="card sumcard">
           <h2>Hisaab</h2>
+          <label htmlFor="b-disc">Discount ₹ (poore bill par)</label>
+          {inp('discount', { id: 'b-disc', inputMode: 'decimal', placeholder: '0' })}
           {p ? (
             <table className="sumbox">
               <tbody>
-                <Sr k="Gold" v={M(p.goldSubtotal)} />
-                <Sr k="Chandi" v={M(p.silverSubtotal)} />
+                <Sr k="Gold" v={M(p.goldSubtotal + discOf(p, 'gold'))} />
+                <Sr k="Chandi" v={M(p.silverSubtotal + discOf(p, 'silver'))} />
+                {discOf(p) > 0 && <Sr k="Discount (−)" v={M(discOf(p))} />}
                 <Sr k="Taxable" v={M(p.taxable)} />
                 {p.igst ? (
                   <Sr k="IGST 3%" v={M(p.igst)} />

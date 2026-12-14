@@ -264,31 +264,39 @@ await step('karigar fine weight', async () => {
   await click('Entry save karo');
   await page.waitForSelector('.kpi.dark b:has-text("19.900 g")');
 });
-await step('naya bill: naam pehle, Customer / B2B, state UP, chandi brand, Settings ke default; menu se Udhaar jodo', async () => {
-  await page.goto(B + '/settings');
-  await page.fill('#s-newbill-gold_making', '500');
-  await page.fill('#s-newbill-hallmark', '45');
-  await click('Settings save karo');
-  await page.waitForSelector('.savebar .msg-ok');
-  await page.goto(B + '/new/invoice');
-  await page.waitForSelector('#c-name');
-  const ids = await page.$$eval('#c-name, #c-mobile', els => els.map(e => e.id));
-  if (ids.join() !== 'c-name,c-mobile') throw new Error('naam should come before mobile: ' + ids);
-  if ((await page.inputValue('select[aria-label=Purity]')) !== '18K') throw new Error('default purity not 18K');
-  if ((await page.inputValue('[aria-label=Making]')) !== '500.00') throw new Error('gold making default not filled');
-  if ((await page.inputValue('[aria-label="Hallmark ₹"]')) !== '45.00') throw new Error('hallmark default not filled');
-  if ((await page.inputValue('select[aria-label="Grahak ka state"]')) !== '09') throw new Error('state not UP');
-  if (await page.locator('#c-gstin').count()) throw new Error('GSTIN shown for a customer');
-  await page.locator('label.pill:has-text("B2B buyer")').click();
-  await page.waitForSelector('#c-gstin');
-  await click('+ Chandi line');
-  await page.waitForSelector('input[aria-label="Kaun si chandi / brand"]');
-  await page.goto(B + '/');
-  await page.locator('a.nav:has-text("Udhaar jodo")').click();
-  await page.waitForSelector('h2:has-text("Udhaar jodo")');
-  // Settings is the last item of the menu
-  if ((await page.locator('a.nav').last().innerText()).trim() !== 'Settings') throw new Error('Settings not last in menu');
-});
+await step(
+  'naya bill: naam pehle, Customer / B2B, state UP, chandi brand, Settings ke default; ek discount poore bill par; menu mein Udhaar / Girvi upar, ek hi baar',
+  async () => {
+    await page.goto(B + '/settings');
+    await page.fill('#s-newbill-gold_making', '500');
+    await page.fill('#s-newbill-hallmark', '45');
+    await click('Settings save karo');
+    await page.waitForSelector('.savebar .msg-ok');
+    await page.goto(B + '/new/invoice');
+    await page.waitForSelector('#c-name');
+    const ids = await page.$$eval('#c-name, #c-mobile', els => els.map(e => e.id));
+    if (ids.join() !== 'c-name,c-mobile') throw new Error('naam should come before mobile: ' + ids);
+    if ((await page.inputValue('select[aria-label=Purity]')) !== '18K') throw new Error('default purity not 18K');
+    if ((await page.inputValue('[aria-label=Making]')) !== '500.00') throw new Error('gold making default not filled');
+    if ((await page.inputValue('[aria-label="Hallmark ₹"]')) !== '45.00') throw new Error('hallmark default not filled');
+    if ((await page.inputValue('select[aria-label="Grahak ka state"]')) !== '09') throw new Error('state not UP');
+    if (await page.locator('#c-gstin').count()) throw new Error('GSTIN shown for a customer');
+    await page.locator('label.pill:has-text("B2B buyer")').click();
+    await page.waitForSelector('#c-gstin');
+    await click('+ Chandi line');
+    await page.waitForSelector('input[aria-label="Kaun si chandi / brand"]');
+    if (await page.locator('[aria-label="Discount ₹"]').count()) throw new Error('discount still on each line');
+    await page.locator('input[placeholder="0.000"][aria-label="Gross weight"]').first().fill('10');
+    await page.fill('#b-disc', '100');
+    await page.waitForSelector('.sumbox td:has-text("Discount (−)")');
+    const menu = await page.locator('nav[aria-label="Naya banao"] a.nav').allInnerTexts();
+    if (!menu.some(t => t.startsWith('Udhaar')) || !menu.includes('Girvi')) throw new Error('Udhaar / Girvi not in Naya banao: ' + menu);
+    if ((await page.locator('a.nav[href="/udhaar"]').count()) !== 1 || (await page.locator('a.nav[href="/girvi"]').count()) !== 1)
+      throw new Error('menu item twice');
+    // Settings is the last item of the menu
+    if ((await page.locator('a.nav').last().innerText()).trim() !== 'Settings') throw new Error('Settings not last in menu');
+  },
+);
 await step('settings save', async () => {
   await page.goto(B + '/settings');
   await page.fill('#s-bill-edit_days', '7');

@@ -14,13 +14,13 @@ const MENU = [
   ['', '', [['/', 'dash', 'Dashboard']]],
   [
     'Naya banao',
-    'w',
+    '',
     [
-      ['/new/invoice', 'bill', 'Naya bill / quotation', 'cta'],
-      ['/new/purchase', 'oldgold', 'Purana gold kharid'],
-      ['/girvi', 'girvi', 'Nayi girvi', 'add'],
-      ['/udhaar', 'udhaar', 'Udhaar jodo', 'add'],
-      ['/drafts', 'clip', 'Draft bill'],
+      ['/new/invoice', 'bill', 'Naya bill / quotation', 'cta', 'w'],
+      ['/new/purchase', 'oldgold', 'Purana gold kharid', '', 'w'],
+      ['/udhaar', 'udhaar', 'Udhaar'],
+      ['/girvi', 'girvi', 'Girvi'],
+      ['/drafts', 'clip', 'Draft bill', '', 'w'],
     ],
   ],
   [
@@ -28,7 +28,6 @@ const MENU = [
     '',
     [
       ['/rates', 'rate', 'Rate board'],
-      ['/udhaar', 'udhaar', 'Udhaar'],
       ['/parties', 'party', 'Grahak / party'],
       ['/bills', 'list', 'Bills'],
       ['/payments', 'rate', 'Payments'],
@@ -39,7 +38,6 @@ const MENU = [
     '',
     [
       ['/advances', 'advance', 'Advance / rate fix'],
-      ['/girvi', 'girvi', 'Girvi'],
       ['/stock', 'stock', 'Stock / approval'],
       ['/karigars', 'karigar', 'Karigar khata'],
     ],
@@ -180,17 +178,16 @@ export default function AppLayout() {
               .filter(i => allowed(i[4]))
               .map(([to, ico, label, cls]) => (
                 <NavLink
-                  key={to + label}
+                  key={to}
                   to={to}
-                  state={cls === 'add' ? { add: true } : undefined} // 'add' items open the page with its new-entry form
                   end={to === '/' || to === '/reports'}
                   title={label}
-                  className={({ isActive }) => `nav ${cls || ''} ${isActive && cls !== 'add' ? 'on' : ''}`}
+                  className={({ isActive }) => `nav ${cls || ''} ${isActive ? 'on' : ''}`}
                 >
                   <Icon name={ico} />
                   <span>
                     {label}
-                    {to === '/udhaar' && cls !== 'add' && badge > 0 && <b className="badge"> {badge}</b>}
+                    {to === '/udhaar' && badge > 0 && <b className="badge"> {badge}</b>}
                     {to === '/drafts' && drafts > 0 && <b className="badge"> {drafts}</b>}
                   </span>
                 </NavLink>

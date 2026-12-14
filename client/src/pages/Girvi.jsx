@@ -1,7 +1,7 @@
 // Girvi list with interest due today. New girvi only when the owner allows it (Settings → Girvi, licence).
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, download } from '../services/api.js';
 import PartyPick from '../components/PartyPick.jsx';
 import { useLoad } from '../hooks/useLoad.js';
@@ -24,8 +24,6 @@ export default function Girvi() {
   const { data: all, error } = useLoad(() => api.get('/girvi', { q: params.q, status }), [key]);
   const [adding, setAdding] = useState(false);
   const [byGaon, setByGaon] = useState(false);
-  const loc = useLocation();
-  useEffect(() => setAdding(!!loc.state?.add), [loc.key, loc.state]); // menu "Nayi girvi" opens the form
   if (error) return <Err error={error} />;
   if (!all || !S) return <Loader />;
   const villages = gaonList(all);
@@ -57,7 +55,7 @@ export default function Girvi() {
         </button>
         {isOwner && <BtnLink to="/import">Purani girvi import</BtnLink>}
       </Top>
-      {adding && canWrite && S.girvi.allow_new && <NewGirvi S={S} villages={villages} />}
+      {adding && <NewGirvi S={S} villages={villages} />}
       <RegisterDoc
         s={S}
         title="Girvi Register"

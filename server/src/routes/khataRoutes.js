@@ -5,6 +5,7 @@ import { ah } from '../utils/http.js';
 const r = Router();
 r.get('/payments', ah(c.payList));
 r.post('/payments', ah(c.payCreate));
+r.post('/kharcha', ah(c.kharcha)); // shop expense: cash / UPI out, no party
 r.put('/payments/:id', ownerOnly, ah(c.payEdit));
 r.delete('/payments/:id', ownerOnly, ah(c.payDelete));
 

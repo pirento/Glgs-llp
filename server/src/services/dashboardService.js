@@ -50,7 +50,7 @@ export async function dashboard(query, user) {
   for (const x of await Stock.aggregate([{ $match: { status: 'in' } }, { $group: { _id: '$metal', mg: { $sum: '$net_mg' } } }]))
     stock[x._id === 'silver' ? 'silver_mg' : 'gold_mg'] = x.mg;
   const entries = (
-    await Payment.find({ date: range, cancelled: false }, 'date number source direction mode amount party_id invoice_id purchase_id created_at')
+    await Payment.find({ date: range, cancelled: false }, 'date number source direction mode amount note party_id invoice_id purchase_id created_at')
       .sort({ _id: -1 })
       .limit(100)
       .populate('party_id', 'name')
@@ -65,6 +65,7 @@ export async function dashboard(query, user) {
     ref: p.invoice_id?.number || p.purchase_id?.number || p.number,
     link: p.invoice_id ? `/bills/${p.invoice_id._id}` : p.purchase_id ? `/purchases/${p.purchase_id._id}` : null,
     name: p.party_id?.name || '',
+    note: p.note,
     mode: p.mode,
     direction: p.direction,
     amount: p.amount,

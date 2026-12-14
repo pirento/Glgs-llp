@@ -7,6 +7,7 @@ import { ok, sureDelete } from '../utils/http.js';
 const done = res => ok(res, { ok: true });
 
 export const payCreate = async (req, res) => ok(res, await k.createPayment(req.user, req.body));
+export const kharcha = async (req, res) => ok(res, await k.createKharcha(req.user, req.body));
 export const payEdit = async (req, res) => done(res, await k.editPayment(req.user, req.params.id, req.body));
 export async function payDelete(req, res) {
   sureDelete(req.body);

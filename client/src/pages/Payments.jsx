@@ -1,4 +1,4 @@
-// Payment register: every rupee in or out (bill, khata jama, kharid, wapsi, advance, girvi, karigar), with filters and totals.
+// Payment register: every rupee in or out (bill, khata jama, kharid, wapsi, advance, girvi, karigar, kharcha), with filters and totals.
 import { Link } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
@@ -16,6 +16,7 @@ const SOURCE = {
   advance_refund: 'Advance wapas',
   girvi: 'Girvi',
   karigar: 'Karigar',
+  kharcha: 'Kharcha',
 };
 const LIMIT = 100;
 

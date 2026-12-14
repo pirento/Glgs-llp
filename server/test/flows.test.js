@@ -449,6 +449,20 @@ describe('reports, dashboard, search, audit, safety', () => {
     const next = data(await owner('get', `/dashboard?from=${addDays(t, 1)}&to=${addDays(t, 1)}`)).galla;
     expect(next).toMatchObject({ opening: 100000, openFrom: t, expected: 100000 });
   });
+  test('kharcha: cash out with a note lowers the galla; CA cannot write it; owner can delete it', async () => {
+    const t = todayIST();
+    const before = data(await owner('get', `/dashboard?from=${t}&to=${t}`)).galla;
+    expect((await staff('post', '/kharcha', { amount: '150', mode: 'cash' })).status).toBe(400); // no note
+    expect((await ca('post', '/kharcha', { amount: '150', mode: 'cash', note: 'chai' })).status).toBe(403);
+    const k = data(await staff('post', '/kharcha', { amount: '150', mode: 'cash', note: 'chai' }));
+    expect(k.number).toMatch(/^KH\//);
+    const after = data(await owner('get', `/dashboard?from=${t}&to=${t}`));
+    expect(after.galla.out - before.out).toBe(15000);
+    expect(after.entries.find(e => e.id === k.id)).toMatchObject({ source: 'kharcha', note: 'chai', direction: 'out' });
+    expect((await staff('delete', `/payments/${k.id}`, { confirm: 'DELETE' })).status).toBe(403);
+    data(await owner('delete', `/payments/${k.id}`, { confirm: 'DELETE' }));
+    expect(data(await owner('get', `/dashboard?from=${t}&to=${t}`)).galla.out).toBe(before.out);
+  });
   test('search finds bill by number, party by mobile, stock by HUID', async () => {
     const s = data(await staff('get', '/search?q=9876543210'));
     expect(s.groups.map(g => g.kind)).toContain('party');

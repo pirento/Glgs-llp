@@ -106,9 +106,22 @@ export async function createPayment(user, b) {
   });
 }
 
-async function khataPayment(session, id) {
+// Shop expense (chai, majdoori, bijli...): money out of the shop with no party and no khata entry.
+export async function createKharcha(user, b) {
+  const d = checkPay({ ...b, direction: 'out' });
+  if (!d.note) throw bad('Kis cheez ka kharcha hai, likho');
+  const date = todayIST();
+  return withTx(async session => {
+    const number = await nextNumber(`KH/${fyLabel(date)}`, { session });
+    const [pay] = await Payment.create([{ number, date, source: 'kharcha', ...d, user_id: user.id }], { session });
+    await audit(user, 'kharcha_create', 'payment', number, d, session);
+    return { id: String(pay._id), number };
+  });
+}
+
+async function khataPayment(session, id, sources = ['khata']) {
   const p = await Payment.findById(id).session(session);
-  if (!p || p.source !== 'khata') throw bad('Ye khata payment nahi mila (bill ya voucher ka paisa us bill / voucher ko badal kar theek karo)', 404);
+  if (!p || !sources.includes(p.source)) throw bad('Ye khata payment nahi mila (bill ya voucher ka paisa us bill / voucher ko badal kar theek karo)', 404);
   return p;
 }
 
@@ -152,7 +165,7 @@ export async function editPayment(user, id, b) {
 
 export async function deletePayment(user, id) {
   await withTx(async session => {
-    const p = await khataPayment(session, id);
+    const p = await khataPayment(session, id, ['khata', 'kharcha']);
     const ledger = await LedgerEntry.find({ payment_id: p._id }).session(session).lean();
     await LedgerEntry.deleteMany({ payment_id: p._id }, { session });
     await Payment.deleteOne({ _id: p._id }, { session });

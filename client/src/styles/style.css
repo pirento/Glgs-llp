@@ -2567,6 +2567,16 @@ table.lines .fixchk input,
 .dquote b {
   font: 700 28px var(--head);
 }
+.kharcha h2 {
+  margin-bottom: 10px;
+}
+.kharcha .row {
+  margin-top: 12px;
+  align-items: center;
+}
+.dmain td .btn.small {
+  margin-top: 4px;
+}
 .dinband {
   background: var(--highlight);
   border-color: var(--highlight);

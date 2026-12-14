@@ -180,6 +180,12 @@ await step('dashboard galla: entries of the day, din band with the expected cash
   await page.waitForSelector('a.dquote:has-text("Khuli quotation")');
   await page.waitForSelector('.dmain section:has-text("Sabse zaroori udhaar") td a:has-text("Mohan Lal")');
   await page.waitForSelector('.dmain section:has-text("Haal ke bill") tbody tr');
+  // a cash kharcha shows in the entries and is part of the galla before the count
+  await click('Kharcha likho');
+  await page.fill('#kh-amount', '50');
+  await page.fill('#kh-note', 'Chai');
+  await click('Kharcha save karo');
+  await page.waitForSelector('.dmain td:has-text("Kharcha") .sub:has-text("Chai")');
   const expected = (await page.locator('.galla-main b').textContent()).replace(/[₹,]/g, '');
   await page.fill('#din-cash', expected);
   await click('Hisaab milao');

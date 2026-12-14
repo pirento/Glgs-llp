@@ -7,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
 import { useMe } from '../hooks/useMe.js';
-import { Err, Loader, Table } from '../components/ui.jsx';
+import { Err, Loader, Table, sureDelete } from '../components/ui.jsx';
 import { GOLD_PURITIES, SILVER_PURITIES } from '../utils/calc.js';
 import { M, W, dmy, today, addDays, MODE_NAME } from '../utils/format.js';
 
@@ -20,6 +20,7 @@ const WHAT = {
   advance_refund: 'Advance wapas',
   girvi: 'Girvi',
   karigar: 'Karigar',
+  kharcha: 'Kharcha',
 };
 const BANK = ['upi', 'card', 'bank', 'cheque'];
 const rs = p => (p < 0 ? '−₹' : '₹') + M(Math.abs(p));
@@ -29,6 +30,7 @@ export default function Dashboard() {
   const { user, isOwner, canWrite } = useMe();
   const [sp, setSp] = useSearchParams();
   const day = sp.get('to') || today();
+  const [kh, setKh] = useState(false);
   const { data: d, error, loading, reload } = useLoad(() => api.get('/dashboard', { from: day, to: day }), [day]);
   if (error) return <Err error={error} />;
   if (loading && !d) return <Loader />;
@@ -48,6 +50,16 @@ export default function Dashboard() {
     hello = hr < 12 ? 'Suprabhat' : hr < 17 ? 'Namaste' : 'Shubh sandhya';
   const order = r => (r.metal === 'gold' ? 0 : 10) + [...GOLD_PURITIES, ...SILVER_PURITIES].indexOf(r.purity);
   const signed = p => (p.direction === 'out' ? '−₹' : '₹') + M(p.amount);
+  const dropKharcha = async p => {
+    const word = sureDelete(`Kharcha ${p.ref} (₹${M(p.amount)}, ${p.note})`);
+    if (!word) return;
+    try {
+      await api.del('/payments/' + p.id, word);
+      reload();
+    } catch (x) {
+      alert(x.message);
+    }
+  };
   const cashN = d.entries.filter(p => p.mode === 'cash' && p.direction === 'in').length;
   const outWhy = [...new Set(d.entries.filter(p => p.mode === 'cash' && p.direction === 'out').map(p => WHAT[p.source] || p.source))].join(' / ');
 
@@ -82,10 +94,25 @@ export default function Dashboard() {
               <Link className="btn" to="/new/purchase">
                 Purana gold kharid
               </Link>
+              {isToday && (
+                <button className="btn" aria-expanded={kh} onClick={() => setKh(!kh)}>
+                  Kharcha likho
+                </button>
+              )}
             </>
           )}
         </div>
       </div>
+
+      {kh && isToday && (
+        <Kharcha
+          onClose={() => setKh(false)}
+          onDone={() => {
+            setKh(false);
+            reload();
+          }}
+        />
+      )}
 
       <section className="galla" aria-label="Galla">
         <div className="galla-main">
@@ -185,7 +212,12 @@ export default function Dashboard() {
                   <td>
                     {p.link ? <Link to={p.link}>{WHAT[p.source] || p.source}</Link> : WHAT[p.source] || p.source}
                     {p.ref && ` ${p.ref}`}
-                    {p.name && <div className="sub">{p.name}</div>}
+                    {(p.name || p.note) && <div className="sub">{p.name || p.note}</div>}
+                    {isOwner && p.source === 'kharcha' && (
+                      <button className="btn small" onClick={() => dropKharcha(p)}>
+                        Hatao
+                      </button>
+                    )}
                   </td>
                   <td className={`n ${p.direction === 'out' ? 'bad' : ''}`}>{p.mode === 'cash' ? signed(p) : ''}</td>
                   <td className={`n ${p.direction === 'out' ? 'bad' : ''}`}>
@@ -311,6 +343,56 @@ export default function Dashboard() {
         </div>
       </div>
     </div>
+  );
+}
+
+// Shop expense (chai, majdoori, bijli...): today's money out with no party, so the galla stays right.
+function Kharcha({ onClose, onDone }) {
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async e => {
+    e.preventDefault();
+    setErr('');
+    setBusy(true);
+    try {
+      await api.post('/kharcha', Object.fromEntries(new FormData(e.currentTarget)));
+      onDone();
+    } catch (x) {
+      setErr(x.message);
+    }
+    setBusy(false);
+  };
+  return (
+    <form className="card kharcha" onSubmit={save}>
+      <h2>Kharcha likho</h2>
+      <div className="grid g3">
+        <div>
+          <label htmlFor="kh-amount">Kitna (₹)</label>
+          <input id="kh-amount" name="amount" inputMode="decimal" required autoComplete="off" />
+        </div>
+        <div>
+          <label htmlFor="kh-mode">Kaise diya</label>
+          <select id="kh-mode" name="mode" defaultValue="cash">
+            <option value="cash">Cash (galle se)</option>
+            <option value="upi">UPI</option>
+            <option value="bank">Bank</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="kh-note">Kis cheez ka</label>
+          <input id="kh-note" name="note" required maxLength={200} placeholder="Chai, majdoori, bijli bill..." />
+        </div>
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy}>
+          Kharcha save karo
+        </button>
+        <button type="button" className="btn" onClick={onClose}>
+          Band karo
+        </button>
+        {err && <span className="err">{err}</span>}
+      </div>
+    </form>
   );
 }
 

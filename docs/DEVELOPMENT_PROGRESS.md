@@ -133,7 +133,7 @@ Done:
 - **Din band karo** (new): count the drawer and save it (`POST /dashboard/close`, model `DayClose`, one per date; counting again replaces it; CA cannot). The app shows "barabar" or the gap (kam / zyada). The next day's morning cash = the last count + the cash of any days after it that were not counted. Until the first count the box says the morning cash is not known and shows only the day's cash in − out.
 - Removed from the dashboard (still in their own pages / reports): the 7-day sale chart, girvi and advance cards, the date range. The dashboard API no longer sends them.
 - Brought back on the owner's ask: "Khuli quotation" (count, opens the open-quotation list), "Sabse zaroori udhaar" (top 5: name, mobile, Overdue tag, days) and "Haal ke bill" (last 6 with quotation / status tags). The two lists sit under the day's entries; the quotation card is beside them.
-- Not built: "Kharcha likho" (shop expenses). It needs a new kind of payment that every report would have to count; left for when the owner asks.
+- **Kharcha likho** (owner: "kuch bacha hai to bana do"): today's shop expense (chai, majdoori, bijli...) with amount, mode (cash from the galla / UPI / bank) and what it was for (required). It is a payment with source `kharcha`, direction out, no party and no khata entry (`POST /kharcha`, number `KH/<FY>/n`, CA cannot), so the galla, day book, cash book and payment register count it with no report change. A wrong one: the owner presses "Hatao" on its dashboard row (the usual DELETE confirm; audit keeps a copy).
 
 ## Deploy notes (Hostinger Business hosting)
 

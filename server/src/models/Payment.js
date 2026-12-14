@@ -8,7 +8,7 @@ const s = new Schema(
     party_id: { type: Id, ref: 'Party', default: null },
     invoice_id: { type: Id, ref: 'Invoice', default: null },
     purchase_id: { type: Id, ref: 'Purchase', default: null },
-    source: { type: String, enum: ['bill', 'khata', 'purchase', 'return', 'advance', 'advance_refund', 'girvi', 'karigar'], required: true },
+    source: { type: String, enum: ['bill', 'khata', 'purchase', 'return', 'advance', 'advance_refund', 'girvi', 'karigar', 'kharcha'], required: true },
     direction: { type: String, enum: ['in', 'out'], required: true },
     mode: { type: String, required: true },
     amount: int(),

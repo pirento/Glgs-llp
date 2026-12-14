@@ -1,6 +1,6 @@
 // Udhaar register: totals on top, then one line per grahak with baaki. Filter, search, sort (kept for the session).
 // /udhaar/:id opens that grahak's profile (with "Jama" open when coming from the Jama button).
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, download } from '../services/api.js';
@@ -67,6 +67,8 @@ function Register() {
   });
   const [shown, setShown] = useState(PAGE);
   const [adding, setAdding] = useState(false);
+  const loc = useLocation();
+  useEffect(() => setAdding(!!loc.state?.add), [loc.key, loc.state]); // menu "Udhaar jodo" opens the form
   if (error) return <Err error={error} />;
   if (!data || !S) return <Loader />;
   const filter = f || (todo.length ? 'todo' : 'all');

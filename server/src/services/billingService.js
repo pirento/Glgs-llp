@@ -2,7 +2,7 @@
 // Everything that writes more than one collection runs in one transaction (withTx), so a half-saved bill can never happen.
 import mongoose from 'mongoose';
 import QRCode from 'qrcode';
-import { Invoice, Payment, LedgerEntry, AdvanceUse, CreditNote, User } from '../models/index.js';
+import { Invoice, Payment, LedgerEntry, AdvanceUse, CreditNote, User, Counter } from '../models/index.js';
 import { computeBill, toPaise, fyLabel, upiLink, inWords } from '../utils/calc.js';
 import { bad, notFoundErr, MOBILE, GSTIN, PAN, MODES_IN, like, str } from '../utils/http.js';
 import { todayIST, addDays, daysBetween } from '../utils/dates.js';
@@ -24,7 +24,8 @@ const rs = p => `₹${(p / 100).toFixed(2)}`;
 export function prepareInput(body, rates, settings, user, adv = null) {
   const ownerRate = user.role === 'owner';
   const hsn = m => settings.gst[m === 'silver' ? 'hsn_silver' : 'hsn_gold'];
-  const lines = (body.lines || []).map(l => {
+  const lines = (body.lines || []).map(l0 => {
+    const l = l0.metal === 'silver' ? { ...l0, purity: '999' } : l0; // one chandi rate
     if (l.fixed && adv) {
       if (!adv.rate) throw bad(`Advance ${adv.number} mein rate fix nahi hai`);
       if (adv.metal !== l.metal || adv.purity !== l.purity)
@@ -355,6 +356,9 @@ export async function deleteBill(user, id) {
     await releaseInvoiceStock(session, b, user, 'bill_delete');
     await Invoice.updateMany({ converted_to: b._id }, { status: 'active', quote_status: 'open', converted_to: null }, { session }); // its quotation can be used again
     await Invoice.deleteOne({ _id: b._id }, { session });
+    // The newest bill of its series: the next bill takes this number again, so no gap. An older one keeps its gap.
+    const cut = b.number.lastIndexOf('/');
+    await Counter.updateOne({ _id: b.number.slice(0, cut), n: Number(b.number.slice(cut + 1)) }, { $inc: { n: -1 } }, { session });
     await audit(user, 'bill_delete', b.kind, b.number, copy, session);
   });
 }

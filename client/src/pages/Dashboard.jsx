@@ -312,11 +312,12 @@ export default function Dashboard() {
                 {isOwner && <Link to="/rates">Badlo →</Link>}
               </div>
               <div className="rtiles">
-                {[...d.rates]
+                {d.rates
+                  .filter(r => (r.metal === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).includes(r.purity)) // old chandi 925 / 800 rows hidden
                   .sort((x, y) => order(x) - order(y))
                   .map(r => (
                     <div key={r.metal + r.purity}>
-                      <span>{r.metal === 'gold' ? r.purity : `Chandi ${r.purity}`}</span>
+                      <span>{r.metal === 'gold' ? r.purity : 'Chandi'}</span>
                       <b>₹{M(r.paise_per_g)}</b>
                     </div>
                   ))}

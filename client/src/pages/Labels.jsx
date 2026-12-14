@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
 import { Err, Loader, Top, BtnLink } from '../components/ui.jsx';
-import { W } from '../utils/format.js';
+import { W, metalPur } from '../utils/format.js';
 
 export default function Labels() {
   const [sp] = useSearchParams();
@@ -35,7 +35,7 @@ export default function Labels() {
             <div>
               <b>{x.item}</b>
               <span>
-                {x.metal === 'gold' ? 'Gold' : 'Chandi'} {x.purity}
+                {metalPur(x.metal, x.purity)}
                 {x.pcs > 1 && ` · ${x.pcs} pcs`}
               </span>
               <span>

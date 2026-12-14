@@ -7,6 +7,7 @@ import { signedOut } from '../features/auth/authSlice.js';
 import { useMe } from '../hooks/useMe.js';
 import { Icon } from '../components/ui.jsx';
 import SearchResult from '../components/SearchResult.jsx';
+import { listDrafts } from '../utils/drafts.js';
 
 // Menu: Dashboard first, then one box per kind of work, most used on top. w = hidden for CA (read-only), o = owner only.
 const MENU = [
@@ -17,6 +18,9 @@ const MENU = [
     [
       ['/new/invoice', 'bill', 'Naya bill / quotation', 'cta'],
       ['/new/purchase', 'oldgold', 'Purana gold kharid'],
+      ['/girvi', 'girvi', 'Nayi girvi', 'add'],
+      ['/udhaar', 'udhaar', 'Udhaar jodo', 'add'],
+      ['/drafts', 'clip', 'Draft bill'],
     ],
   ],
   [
@@ -57,9 +61,9 @@ const MENU = [
     [
       ['/backup', 'backup', 'Backup'],
       ['/import', 'import', 'Purana data import'],
-      ['/settings', 'gear', 'Settings'],
       ['/users', 'users', 'Users'],
       ['/audit', 'clock', 'Audit log'],
+      ['/settings', 'gear', 'Settings'],
     ],
   ],
 ];
@@ -86,6 +90,7 @@ export default function AppLayout() {
     applyTheme(theme);
   }, [theme]);
   const [badge, setBadge] = useState(0);
+  const [drafts, setDrafts] = useState(0);
   const mainRef = useRef(null);
   const allowed = f => (f === 'o' ? isOwner : f === 'w' ? canWrite : true);
 
@@ -103,6 +108,12 @@ export default function AppLayout() {
     window.addEventListener('udhaar-changed', load);
     return () => window.removeEventListener('udhaar-changed', load);
   }, [loc.pathname]);
+  useEffect(() => {
+    const load = () => setDrafts(listDrafts(user.id).length);
+    load();
+    window.addEventListener('drafts-changed', load);
+    return () => window.removeEventListener('drafts-changed', load);
+  }, [user.id]);
   // Phone: tables turn into cards; each cell shows its column name from the header.
   // Excel-style sheets (.xl) stay a grid and scroll sideways instead.
   useEffect(() => {
@@ -169,16 +180,18 @@ export default function AppLayout() {
               .filter(i => allowed(i[4]))
               .map(([to, ico, label, cls]) => (
                 <NavLink
-                  key={to}
+                  key={to + label}
                   to={to}
+                  state={cls === 'add' ? { add: true } : undefined} // 'add' items open the page with its new-entry form
                   end={to === '/' || to === '/reports'}
                   title={label}
-                  className={({ isActive }) => `nav ${cls || ''} ${isActive ? 'on' : ''}`}
+                  className={({ isActive }) => `nav ${cls || ''} ${isActive && cls !== 'add' ? 'on' : ''}`}
                 >
                   <Icon name={ico} />
                   <span>
                     {label}
-                    {to === '/udhaar' && badge > 0 && <b className="badge"> {badge}</b>}
+                    {to === '/udhaar' && cls !== 'add' && badge > 0 && <b className="badge"> {badge}</b>}
+                    {to === '/drafts' && drafts > 0 && <b className="badge"> {drafts}</b>}
                   </span>
                 </NavLink>
               ))}

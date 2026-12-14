@@ -46,6 +46,10 @@ const FIELDS = {
       default_test: 'Default test',
     },
   ],
+  newbill: [
+    'Naya bill (har line mein apne aap)',
+    { gold_making: ['Gold making ₹/g', 'money'], silver_making: ['Chandi making ₹/g', 'money'], hallmark: ['Hallmark ₹ (har gold line)', 'money'] },
+  ],
   bill: [
     'Bill format',
     {

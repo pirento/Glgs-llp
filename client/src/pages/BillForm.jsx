@@ -1,6 +1,7 @@
 // New bill or quotation (/new/invoice, /new/quotation), or owner edits a saved one (/bills/:id/edit).
 // Item lines, purana gold lines, customer, advance / rate fix, payments, a live total from the server (same calc
 // as saving), a print preview, then save. A prefill can come from the advance page or stock (router state).
+// A new bill is kept as a draft while typed (Draft bill page); router state { draft } opens one again.
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../services/api.js';
@@ -8,28 +9,41 @@ import { useMe } from '../hooks/useMe.js';
 import { Err, Loader, Top } from '../components/ui.jsx';
 import InvoiceDoc, { COPIES } from '../components/InvoiceDoc.jsx';
 import PartyPick from '../components/PartyPick.jsx';
-import { GOLD_PURITIES, SILVER_PURITIES, inWords } from '../utils/calc.js';
-import { M, W, dmy, today, MODES, MODE_NAME, rs } from '../utils/format.js';
+import { GOLD_PURITIES, inWords } from '../utils/calc.js';
+import { M, W, dmy, today, MODES, MODE_NAME, rs, STATES } from '../utils/format.js';
+import { dropDraft, getDraft, hasWork, putDraft } from '../utils/drafts.js';
 
-const newLine = metal => ({
+// S = shop settings: making / hallmark / cut defaults from Settings → "Naya bill" and "Purana gold".
+const newLine = (metal, S) => ({
   metal,
   desc: '',
-  purity: metal === 'gold' ? '22K' : '925',
+  purity: metal === 'gold' ? '18K' : '999', // chandi: one rate, no purity mark
+  brand: '',
   huid: '',
   gross: '',
   less: '',
   makingType: 'per_g',
-  making: '',
+  making: rs(S?.newbill?.[metal === 'gold' ? 'gold_making' : 'silver_making']),
   stone: '',
-  hallmark: '',
+  hallmark: metal === 'gold' ? rs(S?.newbill?.hallmark) : '',
   discount: '',
   rate: '',
   pcs: 1,
 });
-const newOld = metal => ({ metal, desc: '', gross: '', less: '', purity: metal === 'gold' ? '91.6' : '92.5', cutType: 'pct', cut: '2', rate: '' });
-const blank = () => ({
+const newOld = (metal, S) => ({
+  metal,
+  desc: '',
+  gross: '',
+  less: '',
+  purity: metal === 'gold' ? '91.6' : '92.5',
+  cutType: S?.oldgold?.default_cut_type || 'pct',
+  cut: S?.oldgold?.default_cut ?? '2',
+  rate: '',
+});
+const blank = S => ({
   customer: { name: '', mobile: '', address: '', gstin: '', pan: '', state_code: '' },
-  lines: [newLine('gold')],
+  b2b: false,
+  lines: [newLine('gold', S)],
   oldLines: [],
   payments: [{ mode: 'cash', amount: '' }],
   advance: null,
@@ -42,6 +56,7 @@ function fromBill(b) {
   const d = b.data;
   return {
     customer: { ...blank().customer, ...d.input.customer },
+    b2b: !!d.input.customer?.gstin,
     lines: d.input.lines.map((l, i) => ({ ...newLine(l.metal), ...l, rate: d.calc.lines[i] ? rs(d.calc.lines[i].rate) : '' })),
     oldLines: (d.input.oldLines || []).map((o, i) => ({ ...newOld(o.metal), ...o, rate: d.calc.oldLines?.[i] ? rs(d.calc.oldLines[i].rate) : '' })),
     payments: d.calc.payments?.some(p => p.mode !== 'advance')
@@ -75,6 +90,7 @@ export default function BillForm() {
   const [showPv, setShowPv] = useState(false);
   const [loadErr, setLoadErr] = useState(null);
   const seq = useRef(0);
+  const draftId = useRef(null);
 
   // load: rates, settings, the bill (edit) or a prefill
   useEffect(() => {
@@ -90,18 +106,33 @@ export default function BillForm() {
         setSt(fromBill(bill));
       } else {
         setKind(kindParam === 'quotation' ? 'quotation' : 'invoice');
+        const d = loc.state?.draft && getDraft(user.id, loc.state.draft);
+        draftId.current = d ? d.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        if (d) {
+          setKind(d.kind);
+          return setSt(d.st);
+        }
         const p = loc.state?.prefill;
-        const s0 = blank();
+        const s0 = blank(s);
         if (p) {
           Object.assign(s0.customer, p.customer || {});
-          if (p.line) s0.lines = [{ ...newLine(p.line.metal), ...p.line }];
+          s0.b2b = !!s0.customer.gstin;
+          if (p.line) s0.lines = [{ ...newLine(p.line.metal, s), ...p.line }];
           if (p.advance) s0.preAdvance = p.advance.id;
         }
         setSt(s0);
       }
     })().catch(setLoadErr);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, kindParam]);
+  }, [id, kindParam, loc.state?.draft]);
+
+  // Every change of a new bill goes to its draft at once, so Back / closing the tab loses nothing.
+  useEffect(() => {
+    if (edit || id || !st || !draftId.current) return;
+    if (hasWork(st)) putDraft(user.id, { id: draftId.current, kind, st });
+    else if (getDraft(user.id, draftId.current)) dropDraft(user.id, draftId.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st, kind]);
 
   const mobile = st?.customer.mobile;
   // Advances this customer can use in this bill (invoice only). An edited bill sees its own use as still free.
@@ -148,7 +179,7 @@ export default function BillForm() {
 
   const body = (s = st) => ({
     kind,
-    customer: s.customer,
+    customer: s.b2b ? s.customer : { ...s.customer, gstin: '' }, // GSTIN only for a B2B buyer
     lines: s.lines.filter(l => l.gross),
     oldLines: s.oldLines.filter(o => o.gross),
     payments: s.payments,
@@ -213,6 +244,7 @@ export default function BillForm() {
         pan: p.pan || '',
         state_code: p.state_code || '',
       });
+      if (p.gstin) n.b2b = true;
     });
     setNote(p.balance > 0 ? `Dhyan do: ${p.name} ka pehle se ₹${M(p.balance)} baaki hai.` : '');
   };
@@ -230,7 +262,7 @@ export default function BillForm() {
       update(n => {
         Object.assign(n.lines[i], {
           metal: it.metal,
-          purity: it.purity,
+          purity: it.metal === 'silver' ? '999' : it.purity,
           desc: n.lines[i].desc || it.item,
           gross: W(it.gross_mg),
           less: it.less_mg ? W(it.less_mg) : '',
@@ -252,6 +284,8 @@ export default function BillForm() {
         s = { ...s, advance: { ...s.advance, amount: rs(p.advance?.amount || 0) || '0' } };
       }
       const r = edit ? await api.put('/invoices/' + edit.id, body(s)) : await api.post('/invoices', body(s));
+      if (draftId.current) dropDraft(user.id, draftId.current);
+      draftId.current = null; // a late preview update must not bring the draft back
       nav('/bills/' + (r.id || edit.id));
     } catch (x) {
       setErr(x.message);
@@ -286,13 +320,13 @@ export default function BillForm() {
   const rateChanged =
     isOwner && st.lines.some(l => l.rate && board(l.metal, l.purity) && Math.round(Number(l.rate) * 100) !== board(l.metal, l.purity).paise_per_g);
 
-  const LineHead = () => (
+  const LineHead = ({ metal }) => (
     <tr>
-      {['Gehna', 'Purity'].map(h => (
+      {['Gehna', metal === 'gold' ? 'Purity' : 'Kaun si chandi / brand'].map(h => (
         <th key={h}>{h}</th>
       ))}
       <th className="wide">HUID</th>
-      {['Gross g', 'Stone/less g', 'Making', 'Making kitna', 'Pcs', 'Stone ₹', 'Hallmark ₹', 'Discount ₹', 'Rate ₹/g'].map(h => (
+      {['Gross g', 'Stone/less g', 'Making', 'Making kitna', 'Pcs', 'Stone ₹', 'Hallmark ₹', 'Rate ₹/g', 'Discount ₹'].map(h => (
         <th key={h}>{h}</th>
       ))}
       <th className="n">Amount</th>
@@ -305,20 +339,24 @@ export default function BillForm() {
         <tr key={i}>
           <td>{inp(`lines.${i}.desc`, { placeholder: 'Haar, payal…', 'aria-label': 'Description' })}</td>
           <td>
-            <select
-              aria-label="Purity"
-              value={l.purity}
-              onChange={e =>
-                update(n => {
-                  n.lines[i].purity = e.target.value;
-                  n.lines[i].fixed = !!fits(adv, n.lines[i]);
-                })
-              }
-            >
-              {(metal === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).map(p => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
+            {metal === 'silver' ? (
+              inp(`lines.${i}.brand`, { maxLength: 40, placeholder: 'jaise Sill, Kalash…', 'aria-label': 'Kaun si chandi / brand' })
+            ) : (
+              <select
+                aria-label="Purity"
+                value={l.purity}
+                onChange={e =>
+                  update(n => {
+                    n.lines[i].purity = e.target.value;
+                    n.lines[i].fixed = !!fits(adv, n.lines[i]);
+                  })
+                }
+              >
+                {GOLD_PURITIES.map(p => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+            )}
           </td>
           <td className="wide">
             {inp(`lines.${i}.huid`, { maxLength: 6, placeholder: 'HUID', 'aria-label': 'HUID', onBlur: e => onHuid(i, e.target.value) })}
@@ -340,7 +378,6 @@ export default function BillForm() {
           <td>{inp(`lines.${i}.pcs`, { inputMode: 'numeric', 'aria-label': 'Pieces', style: { width: 50 } })}</td>
           <td>{inp(`lines.${i}.stone`, { inputMode: 'decimal', 'aria-label': 'Stone ₹' })}</td>
           <td>{inp(`lines.${i}.hallmark`, { inputMode: 'decimal', 'aria-label': 'Hallmark ₹' })}</td>
-          <td>{inp(`lines.${i}.discount`, { inputMode: 'decimal', 'aria-label': 'Discount ₹' })}</td>
           <td>
             {l.fixed && adv ? (
               <span className="fixrate">₹{M(adv.rate)}</span>
@@ -358,6 +395,7 @@ export default function BillForm() {
               </label>
             )}
           </td>
+          <td>{inp(`lines.${i}.discount`, { inputMode: 'decimal', 'aria-label': 'Discount ₹' })}</td>
           <td className="n">{amounts[i] != null ? M(amounts[i]) : '—'}</td>
           <td>
             <button type="button" className="btn small danger" aria-label="Line hatao" onClick={() => update(n => n.lines.splice(i, 1))}>
@@ -386,19 +424,48 @@ export default function BillForm() {
           </Link>
         )}
       </Top>
-      {!edit && (
-        <div className="toolbar noprint kindpick" role="radiogroup" aria-label="Kya banana hai">
+      <div className="toolbar noprint kindpick">
+        {!edit && (
+          <div className="toolbar" role="radiogroup" aria-label="Kya banana hai">
+            {[
+              ['invoice', 'Bill (tax invoice)'],
+              ['quotation', 'Quotation'],
+            ].map(([k, label]) => (
+              <label className="pill" key={k}>
+                <input type="radio" name="billkind" value={k} checked={kind === k} onChange={() => setKind(k)} />
+                {label}
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="toolbar" role="radiogroup" aria-label="Kisko bech rahe hain">
           {[
-            ['invoice', 'Bill (tax invoice)'],
-            ['quotation', 'Quotation'],
-          ].map(([k, label]) => (
-            <label className="pill" key={k}>
-              <input type="radio" name="billkind" value={k} checked={kind === k} onChange={() => setKind(k)} />
+            [false, 'Customer'],
+            [true, 'B2B buyer (GST wala)'],
+          ].map(([v, label]) => (
+            <label className="pill" key={label}>
+              <input type="radio" name="buyer" checked={!!st.b2b === v} onChange={() => setPath('b2b', v)} />
               {label}
             </label>
           ))}
         </div>
-      )}
+        <label className="pill" style={{ maxWidth: '100%' }}>
+          State
+          <select
+            aria-label="Grahak ka state"
+            value={st.customer.state_code || settings.shop.state_code}
+            onChange={e => setPath('customer.state_code', e.target.value === settings.shop.state_code ? '' : e.target.value)}
+            style={{ width: 'auto', minWidth: 0, flex: '1 1 auto', minHeight: 0, padding: '2px 6px' }}
+          >
+            {STATES.map(([c, n]) => (
+              <option key={c} value={c}>
+                {n} ({c})
+              </option>
+            ))}
+          </select>
+        </label>
+        {!edit && hasWork(st) && <span className="muted">Adhura bill apne aap Draft bill mein rakha ja raha hai.</span>}
+      </div>
       {edit && (
         <p className="card noprint">
           Number aur tareekh ({dmy(edit.date)}) wahi rahenge. Rate wahi bhare hain jo bill mein the. Save karte hi payment, khata aur stock naye bill ke hisaab
@@ -411,31 +478,29 @@ export default function BillForm() {
             <h2>Customer</h2>
             <div className="grid g3">
               <div>
-                <label htmlFor="c-mobile">Mobile</label>
-                {inp('customer.mobile', { id: 'c-mobile', inputMode: 'numeric', maxLength: 10, onBlur: e => onMobile(e.target.value) })}
-              </div>
-              <div>
                 <label htmlFor="c-name">Naam</label>
                 {inp('customer.name', { id: 'c-name' })}
+              </div>
+              <div>
+                <label htmlFor="c-mobile">Mobile</label>
+                {inp('customer.mobile', { id: 'c-mobile', inputMode: 'numeric', maxLength: 10, onBlur: e => onMobile(e.target.value) })}
               </div>
               <PartyPick name={st.customer.name} mobile={st.customer.mobile} onPick={fillCustomer} />
               <div>
                 <label htmlFor="c-address">Pata</label>
                 {inp('customer.address', { id: 'c-address' })}
               </div>
-              <div>
-                <label htmlFor="c-gstin">GSTIN (B2B)</label>
-                {inp('customer.gstin', { id: 'c-gstin', maxLength: 15 })}
-              </div>
+              {st.b2b && (
+                <div>
+                  <label htmlFor="c-gstin">GSTIN (B2B buyer)</label>
+                  {inp('customer.gstin', { id: 'c-gstin', maxLength: 15 })}
+                </div>
+              )}
               <div>
                 <label htmlFor="c-pan">
                   PAN ({settings.rules.pan_basis === 'bill' ? 'bill' : 'cash'} ₹{M(settings.rules.pan_limit)} se upar)
                 </label>
                 {inp('customer.pan', { id: 'c-pan', maxLength: 10 })}
-              </div>
-              <div>
-                <label htmlFor="c-state">State code (khaali = apna state)</label>
-                {inp('customer.state_code', { id: 'c-state', maxLength: 2 })}
               </div>
             </div>
             <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 13 }}>
@@ -455,12 +520,12 @@ export default function BillForm() {
               <div className="scroll">
                 <table className="lines">
                   <thead>
-                    <LineHead />
+                    <LineHead metal={metal} />
                   </thead>
                   <tbody>{lineRows(metal)}</tbody>
                 </table>
               </div>
-              <button type="button" className="btn small" onClick={() => update(n => n.lines.push(newLine(metal)))}>
+              <button type="button" className="btn small" onClick={() => update(n => n.lines.push(newLine(metal, settings)))}>
                 + {metal === 'gold' ? 'Gold' : 'Chandi'} line
               </button>
             </div>
@@ -522,7 +587,7 @@ export default function BillForm() {
                 </table>
               </div>
             )}
-            <button type="button" className="btn small" onClick={() => update(n => n.oldLines.push(newOld('gold')))}>
+            <button type="button" className="btn small" onClick={() => update(n => n.oldLines.push(newOld('gold', settings)))}>
               + Purana gold/chandi
             </button>
           </div>

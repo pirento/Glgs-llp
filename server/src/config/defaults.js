@@ -27,6 +27,8 @@ export const DEFAULT_SETTINGS = {
   upi: { id: '', payee: '', qr: true },
   gst: { rate_bp: 300, hsn_gold: '711319', hsn_silver: '711311' },
   oldgold: { default_cut_type: 'pct', default_cut: '2', default_test: 'XRF' },
+  // filled in every new bill line (paise; 0 = empty box)
+  newbill: { gold_making: 0, silver_making: 0, hallmark: 0 },
   // number_style 'year' = 2026/061, 'prefix' = SS/26-27/0001
   bill: {
     number_style: 'year',

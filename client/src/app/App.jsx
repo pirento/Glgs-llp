@@ -13,6 +13,7 @@ const p = f => lazy(f);
 const Dashboard = p(() => import('../pages/Dashboard.jsx'));
 const Rates = p(() => import('../pages/Rates.jsx'));
 const BillForm = p(() => import('../pages/BillForm.jsx'));
+const Drafts = p(() => import('../pages/Drafts.jsx'));
 const BillList = p(() => import('../pages/BillList.jsx'));
 const BillView = p(() => import('../pages/BillView.jsx'));
 const CreditNote = p(() => import('../pages/CreditNote.jsx'));
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="rates" element={<S c={Rates} />} />
         <Route path="new/:kind" element={<S c={BillForm} />} />
         <Route path="new/purchase" element={<S c={PurchaseForm} />} />
+        <Route path="drafts" element={<S c={Drafts} />} />
         <Route path="bills" element={<S c={BillList} kind="invoice" />} />
         <Route path="quotations" element={<S c={BillList} kind="quotation" />} />
         <Route path="bills/:id" element={<S c={BillView} />} />

@@ -3,7 +3,8 @@
 
 export const PURITY_BP = { '24K': 9990, '22K': 9160, '18K': 7500, '14K': 5850, 999: 9990, 925: 9250, 800: 8000, 700: 7000 };
 export const GOLD_PURITIES = ['24K', '22K', '18K', '14K'];
-export const SILVER_PURITIES = ['999', '925', '800', '700'];
+// Chandi is sold at one rate (owner, Dec 2026): no purity mark; old 925/800/700 stay in PURITY_BP for old bills.
+export const SILVER_PURITIES = ['999'];
 
 // Input mistakes: shown to the user as-is (HTTP 400).
 const err400 = m => Object.assign(new Error(m), { status: 400 });
@@ -66,6 +67,7 @@ export function saleLine(l) {
     metal_type: l.metal,
     desc: l.desc || '',
     purity: l.purity,
+    brand: l.metal === 'silver' ? String(l.brand || '').slice(0, 40) : '', // which chandi / brand, printed instead of purity
     huid: l.huid || '',
     hsn: l.hsn || (l.metal === 'silver' ? '711311' : '711319'),
     pcs: Number(l.pcs) || 1,

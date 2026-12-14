@@ -6,7 +6,7 @@ import { api } from '../services/api.js';
 import { useMe } from '../hooks/useMe.js';
 import { Err, Loader, Top } from '../components/ui.jsx';
 import PartyPick from '../components/PartyPick.jsx';
-import { GOLD_PURITIES, SILVER_PURITIES, toPaise, toMg } from '../utils/calc.js';
+import { GOLD_PURITIES, toPaise, toMg } from '../utils/calc.js';
 import { M, W, dmy, MODES, MODE_NAME, metalName, rs } from '../utils/format.js';
 
 export default function AdvanceForm() {
@@ -50,7 +50,7 @@ export default function AdvanceForm() {
           note: '',
           fix: false,
           metal: 'gold',
-          purity: '22K',
+          purity: '18K',
           rate: '',
           weight: '',
           valid_till: '',
@@ -168,20 +168,22 @@ export default function AdvanceForm() {
                       id="af-metal"
                       value={v.metal}
                       disabled={!!used}
-                      onChange={e => setV(x => ({ ...x, metal: e.target.value, purity: e.target.value === 'gold' ? '22K' : '925' }))}
+                      onChange={e => setV(x => ({ ...x, metal: e.target.value, purity: e.target.value === 'gold' ? '18K' : '999' }))}
                     >
                       <option value="gold">Gold</option>
                       <option value="silver">Chandi</option>
                     </select>
                   </div>
-                  <div>
-                    <label htmlFor="af-purity">Purity</label>
-                    <select id="af-purity" value={v.purity} disabled={!!used} onChange={e => set('purity', e.target.value)}>
-                      {(v.metal === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).map(p => (
-                        <option key={p}>{p}</option>
-                      ))}
-                    </select>
-                  </div>
+                  {v.metal === 'gold' && (
+                    <div>
+                      <label htmlFor="af-purity">Purity</label>
+                      <select id="af-purity" value={v.purity} disabled={!!used} onChange={e => set('purity', e.target.value)}>
+                        {GOLD_PURITIES.map(p => (
+                          <option key={p}>{p}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   {field('rate', `Rate ₹/g ${isOwner ? '(khaali = aaj ka board)' : '(aaj ka board)'}`, {
                     inputMode: 'decimal',
                     disabled: !isOwner || !!used,

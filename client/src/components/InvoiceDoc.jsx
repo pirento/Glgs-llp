@@ -1,6 +1,6 @@
 // The printed invoice / quotation (+ assurance page and credit note). Also used for the unsaved preview.
 import DocHeader, { lines2list, SignBox } from './DocHeader.jsx';
-import { M, W, dmy, addDays, MODE_NAME } from '../utils/format.js';
+import { M, W, dmy, addDays, MODE_NAME, purText } from '../utils/format.js';
 
 export const COPIES = ['Original for recipient', 'Duplicate', 'Office copy'];
 const R = ({ k, v, cls = '' }) => (
@@ -30,7 +30,9 @@ export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, c
     hasDisc = L.some(l => l.discount);
   const grossValue = L.reduce((x, l) => x + value(l) + l.making + extra(l), 0);
   const gstPct = (Number(s.gst.rate_bp) || 300) / 100;
-  const rates = [...new Map(L.map(l => [l.metal_type + l.purity, `${l.purity} ₹${M(l.rate)}/g`])).values()].join(', ');
+  const rates = [
+    ...new Map(L.map(l => [l.metal_type + l.purity, `${l.metal_type === 'silver' && l.brand != null ? 'Chandi' : l.purity} ₹${M(l.rate)}/g`])).values(),
+  ].join(', ');
   const validTill = !isInv && b.valid_days ? dmy(addDays(b.date, b.valid_days)) : '';
   const cols = [
     '#',
@@ -61,7 +63,7 @@ export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, c
   // Print: up to 12 rows (items + old gold) fit one A4 page. A longer bill becomes two proper pages, each with the
   // shop header: page 1 = customer and as many items as fit (a long name that wraps counts as two rows),
   // page 2 = the other items, totals and terms.
-  const rowsOf = l => (`${l.desc || 'Gold jewellery'} ${l.purity}`.length + (l.huid ? 8 + l.huid.length : 0) + (l.less_mg > 0 ? 20 : 0) > 34 ? 2 : 1);
+  const rowsOf = l => (`${l.desc || 'Gold jewellery'} ${purText(l)}`.length + (l.huid ? 8 + l.huid.length : 0) + (l.less_mg > 0 ? 20 : 0) > 34 ? 2 : 1);
   const split = L.reduce((n, l) => n + rowsOf(l), 0) + c.oldLines.length > 12;
   let cut = L.length;
   if (split) {
@@ -75,7 +77,7 @@ export default function InvoiceDoc({ b, payments = [], open = 0, qr, words, s, c
       <td>{i + 1}</td>
       <td className="item">
         <b>
-          {l.desc || (l.metal_type === 'gold' ? 'Gold jewellery' : 'Silver article')} {l.purity}
+          {l.desc || (l.metal_type === 'gold' ? 'Gold jewellery' : 'Silver article')} {purText(l)}
         </b>
         {l.pcs > 1 && ` · ${l.pcs} pcs`}
         {(l.huid || l.less_mg > 0) && (
@@ -407,7 +409,7 @@ export function CreditNoteDoc({ b, cn, s }) {
                   const l = b.data.calc.lines[i];
                   return (
                     <li key={i}>
-                      {l.desc || (l.metal_type === 'gold' ? 'Gold jewellery' : 'Silver article')} {l.purity}
+                      {l.desc || (l.metal_type === 'gold' ? 'Gold jewellery' : 'Silver article')} {purText(l)}
                       {l.huid ? ` · HUID ${l.huid}` : ''} · {W(l.net_mg)} g · ₹{M(l.amount)}
                     </li>
                   );

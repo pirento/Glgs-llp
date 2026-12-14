@@ -18,6 +18,8 @@ const MENU = [
     [
       ['/new/invoice', 'bill', 'Naya bill / quotation', 'cta'],
       ['/new/purchase', 'oldgold', 'Purana gold kharid'],
+      ['/girvi', 'girvi', 'Nayi girvi', 'add'],
+      ['/udhaar', 'udhaar', 'Udhaar jodo', 'add'],
       ['/drafts', 'clip', 'Draft bill'],
     ],
   ],
@@ -59,9 +61,9 @@ const MENU = [
     [
       ['/backup', 'backup', 'Backup'],
       ['/import', 'import', 'Purana data import'],
-      ['/settings', 'gear', 'Settings'],
       ['/users', 'users', 'Users'],
       ['/audit', 'clock', 'Audit log'],
+      ['/settings', 'gear', 'Settings'],
     ],
   ],
 ];
@@ -178,16 +180,17 @@ export default function AppLayout() {
               .filter(i => allowed(i[4]))
               .map(([to, ico, label, cls]) => (
                 <NavLink
-                  key={to}
+                  key={to + label}
                   to={to}
+                  state={cls === 'add' ? { add: true } : undefined} // 'add' items open the page with its new-entry form
                   end={to === '/' || to === '/reports'}
                   title={label}
-                  className={({ isActive }) => `nav ${cls || ''} ${isActive ? 'on' : ''}`}
+                  className={({ isActive }) => `nav ${cls || ''} ${isActive && cls !== 'add' ? 'on' : ''}`}
                 >
                   <Icon name={ico} />
                   <span>
                     {label}
-                    {to === '/udhaar' && badge > 0 && <b className="badge"> {badge}</b>}
+                    {to === '/udhaar' && cls !== 'add' && badge > 0 && <b className="badge"> {badge}</b>}
                     {to === '/drafts' && drafts > 0 && <b className="badge"> {drafts}</b>}
                   </span>
                 </NavLink>

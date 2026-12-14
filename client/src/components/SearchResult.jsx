@@ -1,6 +1,6 @@
 // One search result row (top-bar drop-down and the full results page).
 import { Link } from 'react-router-dom';
-import { M, W, dmy } from '../utils/format.js';
+import { M, W, dmy, metalPur } from '../utils/format.js';
 
 const Mark = ({ text, q }) => {
   const t = String(text ?? '');
@@ -54,7 +54,7 @@ const RESULT = {
   stock: x => ({
     to: x.invoice_id ? `/bills/${x.invoice_id}` : `/stock?status=${x.status}&q=${encodeURIComponent(x.huid || x.item)}`,
     title: `${x.huid || '—'} · ${x.item}`,
-    sub: `${x.metal === 'gold' ? 'Gold' : 'Chandi'} ${x.purity} · ${W(x.net_mg)} g`,
+    sub: `${metalPur(x.metal, x.purity)} · ${W(x.net_mg)} g`,
     right: x.status === 'in' ? <span className="tag ok">dukaan mein</span> : <St st={x.status} />,
   }),
   karigar: k => ({ to: `/karigars/${k.id}`, title: k.name, sub: k.mobile, right: '' }),

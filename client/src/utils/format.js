@@ -11,6 +11,51 @@ export const daysSince = d => Math.round((Date.parse(today()) - Date.parse(Strin
 export const MODES = ['cash', 'upi', 'card', 'bank', 'cheque'];
 export const MODE_NAME = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank/NEFT', cheque: 'Cheque', advance: 'Advance' };
 export const metalName = m => (m === 'gold' ? 'Gold' : 'Chandi');
+// What a bill line shows after its name: gold its karat, chandi the brand typed (chandi has one rate, no purity mark).
+// Old chandi lines (before Dec 2026, no brand field) keep their purity.
+export const purText = l => (l.metal_type === 'silver' && l.brand != null ? l.brand : l.purity);
+// Stock / label text: chandi has one rate, so the new '999' shows no mark; old 925 items keep theirs.
+export const metalPur = (m, p) => (m === 'gold' ? `Gold ${p}` : p === '999' ? 'Chandi' : `Chandi ${p}`);
+// GST state codes, for the customer's state (place of supply).
+export const STATES = [
+  ['01', 'Jammu & Kashmir'],
+  ['02', 'Himachal Pradesh'],
+  ['03', 'Punjab'],
+  ['04', 'Chandigarh'],
+  ['05', 'Uttarakhand'],
+  ['06', 'Haryana'],
+  ['07', 'Delhi'],
+  ['08', 'Rajasthan'],
+  ['09', 'Uttar Pradesh'],
+  ['10', 'Bihar'],
+  ['11', 'Sikkim'],
+  ['12', 'Arunachal Pradesh'],
+  ['13', 'Nagaland'],
+  ['14', 'Manipur'],
+  ['15', 'Mizoram'],
+  ['16', 'Tripura'],
+  ['17', 'Meghalaya'],
+  ['18', 'Assam'],
+  ['19', 'West Bengal'],
+  ['20', 'Jharkhand'],
+  ['21', 'Odisha'],
+  ['22', 'Chhattisgarh'],
+  ['23', 'Madhya Pradesh'],
+  ['24', 'Gujarat'],
+  ['26', 'Dadra & Nagar Haveli and Daman & Diu'],
+  ['27', 'Maharashtra'],
+  ['29', 'Karnataka'],
+  ['30', 'Goa'],
+  ['31', 'Lakshadweep'],
+  ['32', 'Kerala'],
+  ['33', 'Tamil Nadu'],
+  ['34', 'Puducherry'],
+  ['35', 'Andaman & Nicobar'],
+  ['36', 'Telangana'],
+  ['37', 'Andhra Pradesh'],
+  ['38', 'Ladakh'],
+  ['97', 'Other territory'],
+];
 // Short rupees for chart labels: ₹4.67L, ₹38.1K, ₹950.
 export const shortRs = p => {
   const v = Number(p || 0) / 100;

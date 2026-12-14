@@ -8,7 +8,7 @@ import { useMe } from '../hooks/useMe.js';
 import { Err, Loader, Top, WaButton, sureDelete } from '../components/ui.jsx';
 import InvoiceDoc, { COPIES } from '../components/InvoiceDoc.jsx';
 import { ThermalBill } from '../components/Receipt.jsx';
-import { M, W, dmy, dt, fill, formData, MODE_NAME } from '../utils/format.js';
+import { M, W, dmy, dt, fill, formData, MODE_NAME, purText } from '../utils/format.js';
 import { usePrintMode } from '../hooks/usePrintMode.js';
 
 const QSTATE = { open: ['Khuli', ''], expired: ['Tareekh nikli', 'bad'], rejected: ['Mana kiya', 'bad'], accepted: ['Bill bana', 'ok'] };
@@ -207,7 +207,7 @@ export default function BillView() {
                 back.has(i) ? null : (
                   <label key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <input type="checkbox" name={'l' + i} defaultChecked style={{ width: 'auto', minHeight: 0 }} />
-                    {l.desc || l.metal_type} {l.purity}
+                    {l.desc || l.metal_type} {purText(l)}
                     {l.huid ? ` · HUID ${l.huid}` : ''} · {W(l.net_mg)} g · ₹{M(l.amount)} + GST
                   </label>
                 ),
@@ -309,7 +309,7 @@ function RateCompare({ lines }) {
           return (
             <tr key={i}>
               <td>
-                {l.desc || l.metal_type} {l.purity}
+                {l.desc || l.metal_type} {purText(l)}
               </td>
               <td className="num">₹{M(l.rate)}</td>
               <td className="num">{t ? '₹' + M(t) : '—'}</td>

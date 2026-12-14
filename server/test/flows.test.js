@@ -15,7 +15,7 @@ const haar = { metal: 'gold', purity: '22K', gross: '10.000', making: '500', mak
 beforeAll(async () => {
   app = await freshDb('flows');
   ({ owner, staff, ca } = await seedUsers(app));
-  data(await owner('put', '/rates', { gold: { '24K': '10900', '22K': '10000' }, silver: { 999: '120', 925: '120' }, source: 'IBJA' }));
+  data(await owner('put', '/rates', { gold: { '24K': '10900', '22K': '10000' }, silver: { 999: '120' }, source: 'IBJA' }));
 });
 
 const balance = async id => data(await owner('get', `/parties/${id}`)).balance;
@@ -87,6 +87,21 @@ describe('bill, udhaar, payment allocation, edit, cancel, return', () => {
     expect(await Invoice.exists({ _id: b3.id })).toBeNull();
     const a = data(await owner('get', '/audit?action=bill_delete'));
     expect(a[0].detail.bill.number).toBe(b3.number);
+    // b3 was the newest bill: the next one takes its number again
+    const b4 = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'upi', amount: '109747' }] }));
+    expect(b4.number).toBe(b3.number);
+    // an older bill deleted keeps its gap (bills already given out keep their numbers)
+    const b5 = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'upi', amount: '109747' }] }));
+    data(await owner('delete', `/invoices/${b4.id}`, { confirm: 'DELETE' }));
+    const b6 = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'upi', amount: '109747' }] }));
+    expect(b6.number).not.toBe(b4.number);
+    expect(b6.number).not.toBe(b5.number);
+  });
+  test('chandi: one rate whatever purity comes in; brand kept for the print', async () => {
+    const p = data(await staff('post', '/invoices/preview', { lines: [{ metal: 'silver', purity: '925', brand: 'Sill', gross: '10.000', making: '0' }], customer: ram }));
+    expect(p.lines[0].purity).toBe('999');
+    expect(p.lines[0].brand).toBe('Sill');
+    expect(p.lines[0].rate).toBe(12000);
   });
   test('sales return makes a credit note and reverses khata', async () => {
     const b = data(await staff('post', '/invoices', { lines: [haar], customer: ram, payments: [{ mode: 'upi', amount: '109747' }] }));

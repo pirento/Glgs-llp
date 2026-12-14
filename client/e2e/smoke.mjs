@@ -77,6 +77,7 @@ await step('owner setup + 2FA + backup codes', async () => {
 await step('rates', async () => {
   await page.goto(B + '/rates');
   await page.fill('input[name="gold.22K"]', '12000');
+  await page.fill('input[name="gold.18K"]', '9800'); // new bill lines start at 18K
   await page.click('form button.btn.primary');
   await page.waitForTimeout(500);
 });
@@ -93,6 +94,7 @@ await step('bill with udhaar', async () => {
   await page.fill('#c-mobile', '9876543210');
   await page.fill('#c-name', 'Ramesh Kumar');
   await page.locator('input[placeholder="0.000"]').first().fill('10');
+  await page.selectOption('select[aria-label=Purity]', '22K'); // new lines start at 18K
   await page.locator('[aria-label=Amount]').last().fill('50000');
   await click('Save aur print');
   await page.waitForURL(/\/bills\/[0-9a-f]{24}/);
@@ -101,17 +103,19 @@ await step('bill with udhaar', async () => {
   if (!t.includes('1,23,600.00') || !t.includes('73,600.00')) throw new Error('bill total / balance wrong');
 });
 await step('draft: adhura bill Back par Draft bill mein; kholo; hatao', async () => {
-  await page.goto(B + '/new/invoice');
+  // in-app moves only (as the shop uses it): two page loads at once would race the login refresh
+  await page.locator('a.nav:has-text("Naya bill")').click();
   await page.fill('#c-name', 'Draft Wala');
   await page.locator('input[placeholder="0.000"]').first().fill('5');
   await page.goBack();
-  await page.goto(B + '/drafts');
+  await page.waitForURL(/\/bills\//);
+  await page.locator('a.nav:has-text("Draft bill")').click();
   await page.waitForSelector('td:has-text("Draft Wala")');
   if ((await page.locator('main tbody tr').count()) !== 1) throw new Error('the saved bill left a draft behind');
   await click('Kholo');
   await page.waitForURL(/\/new\/invoice$/);
   if ((await page.inputValue('#c-name')) !== 'Draft Wala') throw new Error('draft not filled back');
-  await page.goto(B + '/drafts');
+  await page.locator('a.nav:has-text("Draft bill")').click();
   await click('Hatao');
   await page.waitForSelector('text=Koi adhura bill nahi hai');
 });
@@ -259,6 +263,31 @@ await step('karigar fine weight', async () => {
   await page.fill('#kt-gross', '20');
   await click('Entry save karo');
   await page.waitForSelector('.kpi.dark b:has-text("19.900 g")');
+});
+await step('naya bill: naam pehle, Customer / B2B, state UP, chandi brand, Settings ke default; menu se Udhaar jodo', async () => {
+  await page.goto(B + '/settings');
+  await page.fill('#s-newbill-gold_making', '500');
+  await page.fill('#s-newbill-hallmark', '45');
+  await click('Settings save karo');
+  await page.waitForSelector('.savebar .msg-ok');
+  await page.goto(B + '/new/invoice');
+  await page.waitForSelector('#c-name');
+  const ids = await page.$$eval('#c-name, #c-mobile', els => els.map(e => e.id));
+  if (ids.join() !== 'c-name,c-mobile') throw new Error('naam should come before mobile: ' + ids);
+  if ((await page.inputValue('select[aria-label=Purity]')) !== '18K') throw new Error('default purity not 18K');
+  if ((await page.inputValue('[aria-label=Making]')) !== '500.00') throw new Error('gold making default not filled');
+  if ((await page.inputValue('[aria-label="Hallmark ₹"]')) !== '45.00') throw new Error('hallmark default not filled');
+  if ((await page.inputValue('select[aria-label="Grahak ka state"]')) !== '09') throw new Error('state not UP');
+  if (await page.locator('#c-gstin').count()) throw new Error('GSTIN shown for a customer');
+  await page.locator('label.pill:has-text("B2B buyer")').click();
+  await page.waitForSelector('#c-gstin');
+  await click('+ Chandi line');
+  await page.waitForSelector('input[aria-label="Kaun si chandi / brand"]');
+  await page.goto(B + '/');
+  await page.locator('a.nav:has-text("Udhaar jodo")').click();
+  await page.waitForSelector('h2:has-text("Udhaar jodo")');
+  // Settings is the last item of the menu
+  if ((await page.locator('a.nav').last().innerText()).trim() !== 'Settings') throw new Error('Settings not last in menu');
 });
 await step('settings save', async () => {
   await page.goto(B + '/settings');

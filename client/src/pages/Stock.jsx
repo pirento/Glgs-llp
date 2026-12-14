@@ -8,8 +8,8 @@ import { useMe } from '../hooks/useMe.js';
 import { useSettings } from '../hooks/useSettings.js';
 import { useQueryForm } from '../hooks/useQueryForm.js';
 import { Err, Loader, Table, Top, WaButton, sureDelete } from '../components/ui.jsx';
-import { GOLD_PURITIES, SILVER_PURITIES } from '../utils/calc.js';
-import { W, dmy, dt, daysSince, formData } from '../utils/format.js';
+import { GOLD_PURITIES } from '../utils/calc.js';
+import { W, dmy, dt, daysSince, formData, metalPur } from '../utils/format.js';
 
 const ST = { in: 'Dukaan mein', approval: 'Approval par (customer ke ghar)', sold: 'Bik gaya', out: 'Bahar (galaya / karigar)' };
 const MOVE = {
@@ -109,7 +109,7 @@ export default function Stock() {
           summary.map(x => (
             <div className="kpi" key={x.metal + x.purity}>
               <span>
-                {x.metal === 'gold' ? 'Gold' : 'Chandi'} {x.purity} · {x.pcs} pcs
+                {metalPur(x.metal, x.purity)} · {x.pcs} pcs
               </span>
               <b>{W(x.net_mg)} g</b>
               <small>gross {W(x.gross_mg)} g</small>
@@ -200,9 +200,7 @@ export default function Stock() {
                   {x.item}
                   {x.pcs > 1 && ` · ${x.pcs} pcs`}
                 </td>
-                <td>
-                  {x.metal === 'gold' ? 'Gold' : 'Chandi'} {x.purity}
-                </td>
+                <td>{metalPur(x.metal, x.purity)}</td>
                 <td className="n">{W(x.gross_mg)}</td>
                 <td className="n">{W(x.net_mg)}</td>
                 <td>
@@ -306,14 +304,18 @@ export default function Stock() {
                   <option value="silver">Chandi</option>
                 </select>
               </div>
-              <div>
-                <label htmlFor="stp">Purity</label>
-                <select id="stp" name="purity" key={metal} defaultValue={ed.purity || (metal === 'gold' ? '22K' : '925')}>
-                  {(metal === 'gold' ? GOLD_PURITIES : SILVER_PURITIES).map(p => (
-                    <option key={p}>{p}</option>
-                  ))}
-                </select>
-              </div>
+              {metal === 'gold' ? (
+                <div>
+                  <label htmlFor="stp">Purity</label>
+                  <select id="stp" name="purity" key={metal} defaultValue={ed.purity || '18K'}>
+                    {GOLD_PURITIES.map(p => (
+                      <option key={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <input type="hidden" name="purity" value="999" /> // chandi: one rate, no purity
+              )}
               <div>
                 <label htmlFor="stg">Gross wt (g)</label>
                 <input id="stg" name="gross" inputMode="decimal" required defaultValue={ed.gross_mg ? W(ed.gross_mg) : ''} />

@@ -2,7 +2,7 @@
 // ThermalBill = the bill / quotation, UdhaarDoc = a grahak's open udhaar (A4 or 80 mm).
 import DocHeader, { lines2list } from './DocHeader.jsx';
 import { Table } from './ui.jsx';
-import { M, W, dmy, today, MODE_NAME } from '../utils/format.js';
+import { M, W, dmy, today, MODE_NAME, purText } from '../utils/format.js';
 
 const Row = ({ k, v, b }) => (
   <div className={`rr ${b ? 'b' : ''}`}>
@@ -51,7 +51,7 @@ export function ThermalBill({ b, payments = [], open = 0, qr, words, s, copy }) 
       {c.lines.map((l, i) => (
         <div className="ritem" key={i}>
           <b>
-            {i + 1}. {l.desc || (l.metal_type === 'gold' ? 'Gold jewellery' : 'Silver article')} {l.purity}
+            {i + 1}. {l.desc || (l.metal_type === 'gold' ? 'Gold jewellery' : 'Silver article')} {purText(l)}
             {l.pcs > 1 ? ` · ${l.pcs} pcs` : ''}
           </b>
           {l.huid && <div>HUID {l.huid}</div>}

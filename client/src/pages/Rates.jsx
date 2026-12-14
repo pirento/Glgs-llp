@@ -66,7 +66,7 @@ export default function Rates() {
   };
   const Row = ({ m, p }) => (
     <div>
-      <label htmlFor={`r-${m}-${p}`}>{m === 'gold' ? p : p + ' touch'}</label>
+      <label htmlFor={`r-${m}-${p}`}>{m === 'gold' ? p : 'Chandi (ek rate)'}</label>
       <input
         id={`r-${m}-${p}`}
         name={`${m}.${p}`}
@@ -107,7 +107,8 @@ export default function Rates() {
           {Object.entries(S.rate_auto || {})
             .map(([p, bp]) => `${p} = ${Number(bp) / 100}%`)
             .join(', ')}{' '}
-          apne aap bhar jaata hai (Settings mein % badlo). Purane gold ki value 24K rate se, purani chandi ki 999 rate se nikalti hai.
+          apne aap bhar jaata hai (Settings mein % badlo). Purane gold ki value 24K rate se, purani chandi isi chandi rate se (purity % ke hisaab se) nikalti
+          hai. Chandi ka ek hi rate hai, purity nahi.
         </p>
         {isOwner ? (
           <>

@@ -1,10 +1,13 @@
-// Dashboard: any date range (default today). The key numbers come first, then alerts, rate, charts, udhaar.
+// Dashboard: any date range (default today). Rate strip, quick actions and the key numbers come first, then
+// "Aaj ka kaam" (who to call, the oldest girvi, the gehna due on an advance) beside the latest bills.
 // Each number links to its report (drill-down).
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useLoad } from '../hooks/useLoad.js';
 import { useMe } from '../hooks/useMe.js';
-import { Err, Loader, Table, BtnLink } from '../components/ui.jsx';
+import { useSettings } from '../hooks/useSettings.js';
+import { Err, Loader, Table } from '../components/ui.jsx';
+import { RemindButton } from '../components/udhaar.jsx';
 import { GOLD_PURITIES, SILVER_PURITIES } from '../utils/calc.js';
 import { M, W, dmy, today, addDays, shortRs } from '../utils/format.js';
 
@@ -17,6 +20,7 @@ const PRESETS = [
 
 export default function Dashboard() {
   const { user, isOwner, canWrite } = useMe();
+  const S = useSettings();
   const [sp, setSp] = useSearchParams();
   const from = sp.get('from') || today(),
     to = sp.get('to') || today();
@@ -56,6 +60,8 @@ export default function Dashboard() {
     </Link>
   );
   const period = isToday ? 'Aaj' : single ? dmy(from) : `${dmy(from)} – ${dmy(to)}`;
+  const preset = PRESETS.find(([, fn]) => fn()[0] === from && fn()[1] === to)?.[0];
+  const udShown = d.topUdhaar.slice(0, 3);
 
   return (
     <div className="dash">
@@ -66,35 +72,69 @@ export default function Dashboard() {
           </p>
           <h1>{isToday ? 'Aaj ka hisaab' : `Hisaab: ${period}`}</h1>
         </div>
-        <div className="toolbar">
-          {canWrite && (
-            <>
-              <BtnLink to="/new/invoice" kind="primary">
-                + Naya bill / quotation
-              </BtnLink>
-              <BtnLink to="/new/purchase">Purana gold kharid</BtnLink>
-            </>
-          )}
-        </div>
-      </div>
-      <div className="filters noprint">
-        {PRESETS.map(([label, fn]) => {
-          const [f, t] = fn();
-          return (
-            <button key={label} className={`btn small ${f === from && t === to ? 'dark' : ''}`} onClick={() => setSp({ from: f, to: t })}>
+        <div className="dperiod noprint" role="group" aria-label="Kis din ka hisaab">
+          {PRESETS.map(([label, fn]) => (
+            <button key={label} className={preset === label ? 'on' : ''} aria-pressed={preset === label} onClick={() => setSp({ from: fn()[0], to: fn()[1] })}>
               {label}
             </button>
-          );
-        })}
-        <label>
-          Se
-          <input type="date" value={from} max={today()} onChange={e => e.target.value && setSp({ from: e.target.value, to })} />
-        </label>
-        <label>
-          Tak
-          <input type="date" value={to} max={today()} onChange={e => e.target.value && setSp({ from, to: e.target.value })} />
-        </label>
+          ))}
+          <details className={`drange ${preset ? '' : 'on'}`}>
+            <summary aria-label="Apni tareekh chuno" title="Apni tareekh chuno">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M3 10h18M8 3v4M16 3v4" />
+              </svg>
+            </summary>
+            <div className="card">
+              <label>
+                Se
+                <input type="date" value={from} max={today()} onChange={e => e.target.value && setSp({ from: e.target.value, to })} />
+              </label>
+              <label>
+                Tak
+                <input type="date" value={to} max={today()} onChange={e => e.target.value && setSp({ from, to: e.target.value })} />
+              </label>
+            </div>
+          </details>
+        </div>
       </div>
+
+      {d.rates.length > 0 && (
+        <div className="drate">
+          <span className="drate-h">Aaj ka rate{lastRate && ` · ${dmy(lastRate).slice(0, 5)} ${lastRate.slice(11, 16)}`}</span>
+          {[...d.rates]
+            .sort((x, y) => order(x) - order(y))
+            .map(r => (
+              <span key={r.metal + r.purity} className="drate-p">
+                {r.metal === 'gold' ? r.purity : `Chandi ${r.purity}`} <b>₹{M(r.paise_per_g).replace(/\.00$/, '')}</b>
+              </span>
+            ))}
+          <small>/gram</small>
+          {isOwner && <Link to="/rates">Rate badlo →</Link>}
+        </div>
+      )}
+
+      {canWrite && (
+        <nav className="dquick" aria-label="Jaldi kaam">
+          <Link className="main" to="/new/invoice">
+            <b>+ Naya bill</b>
+            <span>Bill ya quotation</span>
+          </Link>
+          <Link to="/new/purchase">
+            <b>Purana gold kharid</b>
+            <span>Voucher banao</span>
+          </Link>
+          <Link to="/udhaar">
+            <b>Udhaar jama</b>
+            <span>Grahak ka paisa lo</span>
+          </Link>
+          <Link to="/advances/new">
+            <b>Advance / rate fix</b>
+            <span>Paisa lo, rate pakka karo</span>
+          </Link>
+        </nav>
+      )}
+
       <div className="dstats">
         <Stat
           label={`${period} ki sale · ${d.sale.n} bill`}
@@ -164,174 +204,183 @@ export default function Dashboard() {
           )}
         </div>
       )}
-      <div className="dgrid">
-        <section className="card">
+
+      <div className="dmain">
+        <section className="card dtodo">
           <div className="dhead">
-            <h2>Aaj ka rate</h2>
-            {lastRate && (
-              <small className="muted">
-                {dmy(lastRate)} {lastRate.slice(11, 16)}
-              </small>
-            )}
-          </div>
-          {d.rates.length ? (
-            <>
-              <div className="rlist">
-                {[...d.rates]
-                  .sort((x, y) => order(x) - order(y))
-                  .map(r => (
-                    <div key={r.metal + r.purity}>
-                      <span>
-                        <i className={`dot ${r.metal}`} />
-                        {r.metal === 'gold' ? 'Gold' : 'Chandi'} {r.purity}
-                      </span>
-                      <b>₹{M(r.paise_per_g)}</b>
-                      <small>/g</small>
-                    </div>
-                  ))}
-              </div>
-              {isOwner && (
-                <p className="dlink">
-                  <Link to="/rates">Rate badlo →</Link>
-                </p>
+            <h2>
+              Aaj ka kaam{' '}
+              {d.todo > 0 && (
+                <span className="dcount" title="Aaj yaad dilane wale grahak">
+                  {d.todo}
+                </span>
               )}
-            </>
+            </h2>
+            <small className="muted">Sabse zaroori upar</small>
+          </div>
+
+          <h3>Udhaar: yaad dilao · {d.udhaarN}</h3>
+          {udShown.length ? (
+            udShown.map(u => (
+              <div className="trow" key={u.id}>
+                <div>
+                  <Link to={`/udhaar/${u.id}`}>{u.name}</Link>
+                  {u.oldestDays != null && <span className={`tag ${u.overdue ? 'bad' : ''}`}>{u.oldestDays} din</span>}
+                  <div className="sub">
+                    {u.mobile && `${u.mobile} · `}baaki ₹{M(u.balance)}
+                  </div>
+                </div>
+                <div className="tact">
+                  {u.mobile && (
+                    <a className="btn small" href={`tel:${u.mobile}`}>
+                      Call
+                    </a>
+                  )}
+                  {S && <RemindButton u={u} S={S} canWrite={canWrite} />}
+                </div>
+              </div>
+            ))
           ) : (
-            <p>Rate board khaali hai. {isOwner ? <Link to="/rates">Aaj ka rate daalo</Link> : 'Owner se rate daalne ko kaho.'}</p>
+            <p className="muted">Kisi ka udhaar baaki nahi.</p>
+          )}
+          {d.udhaarN > udShown.length && <Link to="/udhaar">+{d.udhaarN - udShown.length} aur udhaar →</Link>}
+
+          {d.girviList.length > 0 && (
+            <>
+              <h3>Girvi: sabse purani · {d.girvi.n}</h3>
+              {d.girviList.map(g => (
+                <div className="trow" key={g.id}>
+                  <div>
+                    <Link to={`/girvi/${g.id}`}>
+                      {g.old_no} · {g.name}
+                    </Link>
+                    {g.old && <span className="tag bad">Purani</span>}
+                    <div className="sub">
+                      Mool ₹{M(g.principal)} · byaaj ₹{M(g.interest)} · {g.months} mahine
+                    </div>
+                  </div>
+                  <div className="tact">
+                    <Link className="btn small" to={`/girvi/${g.id}`}>
+                      Kholo
+                    </Link>
+                  </div>
+                </div>
+              ))}
+              {d.girvi.n > d.girviList.length && <Link to="/girvi">+{d.girvi.n - d.girviList.length} aur girvi →</Link>}
+            </>
+          )}
+
+          {d.advList.length > 0 && (
+            <>
+              <h3>Advance: gehna / paisa baaki · {a.n}</h3>
+              {d.advList.map(v => (
+                <div className="trow" key={v.id}>
+                  <div>
+                    <Link to={`/advances/${v.id}`}>{v.name}</Link>
+                    {v.left_mg > 0 && v.valid_till && v.valid_till < today() && <span className="tag bad">Tareekh nikli</span>}
+                    <div className="sub">
+                      ₹{M(v.left)} bacha
+                      {v.left_mg > 0 && ` · ${v.purity} ₹${M(v.rate)} par ${W(v.left_mg)} g`}
+                      {v.valid_till && ` · ${dmy(v.valid_till)} tak`}
+                    </div>
+                  </div>
+                  {canWrite && (
+                    <div className="tact">
+                      <Link
+                        className="btn small primary"
+                        to="/new/invoice"
+                        state={{ prefill: { customer: { name: v.name, mobile: v.mobile || '', address: '' }, advance: { id: v.id } } }}
+                      >
+                        Bill banao
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {a.n > d.advList.length && <Link to="/advances">+{a.n - d.advList.length} aur advance →</Link>}
+            </>
           )}
         </section>
-        <section className="card">
-          <div className="dhead">
-            <h2>{single ? 'Pichhle 7 din ki sale' : 'Roz ki sale'}</h2>
-            <small className="muted">
-              ₹{M(chartTotal)} · {chartBills} bill
-            </small>
-          </div>
-          <div className="wk" role="list">
-            {days.map((w, i) => (
-              <Link
-                key={w.date}
-                className={`wk-col ${w.date === to ? 'on' : ''}`}
-                role="listitem"
-                to={`/reports/sales?from=${w.date}&to=${w.date}`}
-                title={`${wd(w.date)} ${dmy(w.date)}: ₹${M(w.total)} · ${w.n} bill`}
-              >
-                <span className="wk-amt">{days.length <= 14 ? shortRs(w.total) : ''}</span>
-                <i style={{ height: `${Math.max(w.total ? 4 : 1, Math.round((w.total / max) * 100))}%` }} />
-                <small>{w.date === today() ? 'Aaj' : days.length <= 14 ? wd(w.date) : i % 7 === 0 ? dmy(w.date).slice(0, 5) : ''}</small>
-                <span className="sr">
-                  {dmy(w.date)}: ₹{M(w.total)}, {w.n} bill
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
+
         <div className="dside">
           <section className="card">
             <div className="dhead">
-              <h2>Advance / rate fix</h2>
-              <Link className="muted" to="/advances">
-                Kholo →
-              </Link>
+              <h2>Haal ke bill</h2>
+              <small className="muted">
+                <Link to="/quotations?state=open">Khuli quotation {d.openQuotes}</Link> · {period} dukaan se gaya ₹{M(paidOut)}
+              </small>
             </div>
-            <div className="mini">
-              <div>
-                <span>Chalu advance</span>
-                <b>{a.n}</b>
-              </div>
-              <div>
-                <span>Bacha paisa</span>
-                <b>₹{M(a.left)}</b>
-              </div>
-              <div>
-                <span>Gold fix bacha</span>
-                <b>{W(a.gold_mg)} g</b>
-              </div>
-              <div>
-                <span>Chandi fix bacha</span>
-                <b>{W(a.silver_mg)} g</b>
-              </div>
-            </div>
-            {a.expired > 0 && (
-              <p className="dlink">
-                <span className="tag bad">{a.expired} ki rate fix tareekh nikli</span>
-              </p>
-            )}
+            <Table cls="xl" cols={['Number', 'Grahak', 'Total']} num={[2]} empty="Abhi koi bill nahi">
+              {d.recent.map(b => (
+                <tr key={b.id}>
+                  <td>
+                    <Link to={`/bills/${b.id}`}>{b.number}</Link>
+                    {b.kind === 'quotation' && <span className="tag">quotation</span>}
+                    {b.status !== 'active' && <span className="tag">{b.status}</span>}
+                  </td>
+                  <td>{b.customer_name || 'Cash'}</td>
+                  <td className="n">₹{M(b.total)}</td>
+                </tr>
+              ))}
+            </Table>
+          </section>
+          <section className="card mini">
+            <Link to="/girvi">
+              <span>Girvi chalu</span>
+              <b>
+                {d.girvi.n} · ₹{M(d.girvi.principal)}
+              </b>
+            </Link>
+            <Link to="/girvi">
+              <span>Girvi byaaj baaki</span>
+              <b>₹{M(d.girvi.interest)}</b>
+            </Link>
+            <Link to="/advances">
+              <span>Advance chalu</span>
+              <b>
+                {a.n} · ₹{M(a.left)}
+              </b>
+            </Link>
+            <Link to="/advances">
+              <span>Rate fix bacha</span>
+              <b>
+                {W(a.gold_mg)} g{a.silver_mg > 0 && ` · chandi ${W(a.silver_mg)} g`}
+              </b>
+            </Link>
           </section>
           <section className="card">
             <div className="dhead">
-              <h2>Girvi</h2>
-              <Link className="muted" to="/girvi">
-                Kholo →
-              </Link>
+              <h2>{single ? 'Pichhle 7 din ki sale' : 'Roz ki sale'}</h2>
+              <small className="muted">
+                ₹{M(chartTotal)} · {chartBills} bill
+              </small>
             </div>
-            <div className="mini">
-              <div>
-                <span>Chalu</span>
-                <b>{d.girvi.n}</b>
+            {chartTotal > 0 ? (
+              <div className="wk" role="list">
+                {days.map((w, i) => (
+                  <Link
+                    key={w.date}
+                    className={`wk-col ${w.date === to ? 'on' : ''}`}
+                    role="listitem"
+                    to={`/reports/sales?from=${w.date}&to=${w.date}`}
+                    title={`${wd(w.date)} ${dmy(w.date)}: ₹${M(w.total)} · ${w.n} bill`}
+                  >
+                    <span className="wk-amt">{days.length <= 14 ? shortRs(w.total) : ''}</span>
+                    <i style={{ height: `${Math.max(w.total ? 4 : 1, Math.round((w.total / max) * 100))}%` }} />
+                    <small>{w.date === today() ? 'Aaj' : days.length <= 14 ? wd(w.date) : i % 7 === 0 ? dmy(w.date).slice(0, 5) : ''}</small>
+                    <span className="sr">
+                      {dmy(w.date)}: ₹{M(w.total)}, {w.n} bill
+                    </span>
+                  </Link>
+                ))}
               </div>
-              <div>
-                <span>Mool</span>
-                <b>₹{M(d.girvi.principal)}</b>
-              </div>
-              <div>
-                <span>Byaaj baaki</span>
-                <b>₹{M(d.girvi.interest)}</b>
-              </div>
-              <div>
-                <span>Purani (overdue)</span>
-                <b className={d.girvi.old ? 'bad' : ''}>{d.girvi.old}</b>
-              </div>
-            </div>
+            ) : (
+              <p className="muted" style={{ margin: 0 }}>
+                In dino mein koi sale nahi.
+              </p>
+            )}
           </section>
         </div>
-      </div>
-      <div className="grid g2">
-        <section className="card">
-          <div className="dhead">
-            <h2>Sabse zaroori udhaar</h2>
-            <Link className="muted" to="/udhaar">
-              Poori list →
-            </Link>
-          </div>
-          <Table cls="xl" cols={['Grahak', 'Baaki', 'Din']} num={[1, 2]} empty="Kisi ka udhaar baaki nahi">
-            {d.topUdhaar.map(u => (
-              <tr key={u.id}>
-                <td>
-                  <Link to={`/udhaar/${u.id}`}>{u.name}</Link>
-                  <div className="sub">
-                    {u.mobile} {u.overdue && <span className="tag bad">Overdue</span>}
-                  </div>
-                </td>
-                <td className="n">₹{M(u.balance)}</td>
-                <td className="n">{u.oldestDays ?? ''}</td>
-              </tr>
-            ))}
-          </Table>
-        </section>
-        <section className="card">
-          <div className="dhead">
-            <h2>Haal ke bill</h2>
-            <small className="muted">
-              <Link to="/quotations?state=open">Khuli quotation {d.openQuotes}</Link> · {period} dukaan se gaya ₹{M(paidOut)}
-            </small>
-          </div>
-          <Table cls="xl" cols={['Number', 'Customer', 'Total', '']} num={[2]}>
-            {d.recent.map(b => (
-              <tr key={b.id}>
-                <td>
-                  <Link to={`/bills/${b.id}`}>{b.number}</Link>
-                </td>
-                <td>{b.customer_name || 'Cash'}</td>
-                <td className="n">₹{M(b.total)}</td>
-                <td>
-                  {b.kind === 'quotation' && <span className="tag">quotation</span>}
-                  {b.status !== 'active' && <span className="tag"> {b.status}</span>}
-                </td>
-              </tr>
-            ))}
-          </Table>
-        </section>
       </div>
     </div>
   );

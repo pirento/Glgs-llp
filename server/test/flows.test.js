@@ -428,6 +428,10 @@ describe('reports, dashboard, search, audit, safety', () => {
     const d = data(await owner('get', '/dashboard?from=2000-01-01&to=2099-12-31'));
     expect(d.sale.n).toBeGreaterThan(0);
     expect(d.backup.alert).toBeTruthy(); // no backup yet
+    // "aaj ka kaam" lists: at most 3 each, and the counts match the totals they come from
+    expect(d.girviList.length).toBe(Math.min(3, d.girvi.n));
+    expect(d.advList.length).toBe(Math.min(3, d.advance.n));
+    expect(d.udhaarN).toBeGreaterThanOrEqual(d.topUdhaar.length);
     expect(data(await staff('get', '/dashboard')).backup).toBeNull();
   });
   test('search finds bill by number, party by mobile, stock by HUID', async () => {

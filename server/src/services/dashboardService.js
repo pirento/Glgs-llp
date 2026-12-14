@@ -1,5 +1,6 @@
 // Dashboard ("galla" view) for a day or a range (default today): the cash drawer of the last day, every payment,
-// sale, money by mode, gold sold / bought / in stock, udhaar baaki, the rate board and the shop alerts.
+// sale, money by mode, gold sold / bought / in stock, udhaar baaki (top 5 grahak), open quotations, the latest
+// bills, the rate board and the shop alerts.
 import { Invoice, Payment, Purchase, Rate, Stock, KarigarTxn, DayClose } from '../models/index.js';
 import { toPaise } from '../utils/calc.js';
 import { DATE, bad } from '../utils/http.js';
@@ -80,6 +81,7 @@ export async function dashboard(query, user) {
     gold_mg: kHold.reduce((x, k) => x + Math.max(k.gold_mg, 0), 0),
     silver_mg: kHold.reduce((x, k) => x + Math.max(k.silver_mg, 0), 0),
   };
+  const quotes = await Invoice.find({ kind: 'quotation', status: 'active', quote_status: 'open' }, 'date valid_days').lean();
   return {
     from,
     to,
@@ -92,6 +94,9 @@ export async function dashboard(query, user) {
     galla: await gallaOf(to),
     udhaarTotal: ud.reduce((x, u) => x + u.balance, 0),
     overdue: ud.filter(u => u.overdue).length,
+    topUdhaar: ud.sort((a, b) => b.overdue - a.overdue || b.balance - a.balance).slice(0, 5),
+    openQuotes: quotes.filter(q => addDays(q.date, q.valid_days || 0) >= t).length,
+    recent: (await Invoice.find({}, 'kind number date customer_name total status').sort({ _id: -1 }).limit(6).lean()).map(r => ({ ...r, id: String(r._id) })),
     rates: await Rate.find().sort({ metal: 1, purity: 1 }).lean(),
     backup: user.role === 'owner' ? await backupStatus() : null,
     maintenance: settings.system.maintenance,

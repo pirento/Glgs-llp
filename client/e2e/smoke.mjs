@@ -176,6 +176,10 @@ await step('dashboard galla: entries of the day, din band with the expected cash
   await page.goto(B + '/');
   await page.waitForSelector('.galla');
   await page.waitForSelector('.dmain td:has-text("Udhaar jama")');
+  // the three lists: open quotations, the most urgent udhaar, the latest bills
+  await page.waitForSelector('a.dquote:has-text("Khuli quotation")');
+  await page.waitForSelector('.dmain section:has-text("Sabse zaroori udhaar") td a:has-text("Mohan Lal")');
+  await page.waitForSelector('.dmain section:has-text("Haal ke bill") tbody tr');
   const expected = (await page.locator('.galla-main b').textContent()).replace(/[₹,]/g, '');
   await page.fill('#din-cash', expected);
   await click('Hisaab milao');

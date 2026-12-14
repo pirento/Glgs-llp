@@ -430,6 +430,9 @@ describe('reports, dashboard, search, audit, safety', () => {
     expect(d.backup.alert).toBeTruthy(); // no backup yet
     expect(d.entries.length).toBeGreaterThan(0);
     expect(d.sold.gold_mg).toBeGreaterThan(0);
+    expect(d.recent.length).toBeGreaterThan(0);
+    expect(d.topUdhaar.length).toBeGreaterThan(0);
+    expect(typeof d.openQuotes).toBe('number');
     expect(data(await staff('get', '/dashboard')).backup).toBeNull();
   });
   test('din band: the counted cash is saved and the next day starts from it; CA cannot close', async () => {

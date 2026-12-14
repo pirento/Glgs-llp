@@ -131,7 +131,8 @@ Done:
 - Three dashboard designs were shown on a design canvas (A: "aaj ka kaam" to-do list, B: galla / counter view, C: month view for the owner). The owner chose **B**. A was built first and is kept in git history (commit 5c7fa90) in case parts of it are wanted later.
 - The dashboard is now one day (Aaj / Kal / any date): a dark "galla" box with the cash that should be in the drawer (morning cash + cash in − cash out), cash in, UPI / bank in (not in the drawer) and cash out with its reasons; every payment of the day in a table (time, what, cash, UPI / bank, totals); sale, gold / chandi sold, old gold bought, gold and chandi in stock, total udhaar; the rate board as tiles; "Din band karo".
 - **Din band karo** (new): count the drawer and save it (`POST /dashboard/close`, model `DayClose`, one per date; counting again replaces it; CA cannot). The app shows "barabar" or the gap (kam / zyada). The next day's morning cash = the last count + the cash of any days after it that were not counted. Until the first count the box says the morning cash is not known and shows only the day's cash in − out.
-- Removed from the dashboard (still in their own pages / reports): the 7-day sale chart, girvi and advance cards, the udhaar top-5 list, latest bills, the date range. The dashboard API no longer sends them.
+- Removed from the dashboard (still in their own pages / reports): the 7-day sale chart, girvi and advance cards, the date range. The dashboard API no longer sends them.
+- Brought back on the owner's ask: "Khuli quotation" (count, opens the open-quotation list), "Sabse zaroori udhaar" (top 5: name, mobile, Overdue tag, days) and "Haal ke bill" (last 6 with quotation / status tags). The two lists sit under the day's entries; the quotation card is beside them.
 - Not built: "Kharcha likho" (shop expenses). It needs a new kind of payment that every report would have to count; left for when the owner asks.
 
 ## Deploy notes (Hostinger Business hosting)

@@ -2379,6 +2379,7 @@ table.lines .fixchk input,
 }
 .dside {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-content: start;
 }
@@ -2546,6 +2547,25 @@ table.lines .fixchk input,
   display: block;
   font: 700 17px var(--head);
   font-variant-numeric: tabular-nums;
+}
+/* open quotations: one big number, the whole card opens the list */
+.dquote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+}
+.dquote:hover {
+  border-color: var(--ink);
+}
+.dquote span,
+.dquote small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.dquote b {
+  font: 700 28px var(--head);
 }
 .dinband {
   background: var(--highlight);

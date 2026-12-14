@@ -1,5 +1,6 @@
 // Dashboard = the galla (counter) view of one day: how much cash should be in the drawer, every payment of the
-// day, gold sold / bought / in stock, the rate board, and "Din band karo" to count the drawer at closing.
+// day with the most urgent udhaar and the latest bills under it, gold sold / bought / in stock, open quotations,
+// the rate board, and "Din band karo" to count the drawer at closing.
 // Each number links to its report (drill-down).
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -156,48 +157,91 @@ export default function Dashboard() {
       )}
 
       <div className="dmain">
-        <section className="card">
-          <div className="dhead">
-            <h2>{isToday ? 'Aaj' : dmy(day)} ki har entry</h2>
-            <Link to={`/reports/daybook?${q}`}>Day book →</Link>
-          </div>
-          <Table
-            cls="xl"
-            cols={['Samay', 'Kya hua', 'Cash', 'UPI / bank']}
-            num={[2, 3]}
-            empty="Abhi koi paisa aaya-gaya nahi"
-            foot={
-              d.entries.length > 0 && (
-                <tr>
-                  <td>Kul</td>
-                  <td>{d.entries.length} entry</td>
-                  <td className="n">{rs(g.in - g.out)}</td>
-                  <td className="n">{rs(otherIn - otherOut)}</td>
+        <div className="dside">
+          <section className="card">
+            <div className="dhead">
+              <h2>{isToday ? 'Aaj' : dmy(day)} ki har entry</h2>
+              <Link to={`/reports/daybook?${q}`}>Day book →</Link>
+            </div>
+            <Table
+              cls="xl"
+              cols={['Samay', 'Kya hua', 'Cash', 'UPI / bank']}
+              num={[2, 3]}
+              empty="Abhi koi paisa aaya-gaya nahi"
+              foot={
+                d.entries.length > 0 && (
+                  <tr>
+                    <td>Kul</td>
+                    <td>{d.entries.length} entry</td>
+                    <td className="n">{rs(g.in - g.out)}</td>
+                    <td className="n">{rs(otherIn - otherOut)}</td>
+                  </tr>
+                )
+              }
+            >
+              {d.entries.map(p => (
+                <tr key={p.id}>
+                  <td>{time(p.at)}</td>
+                  <td>
+                    {p.link ? <Link to={p.link}>{WHAT[p.source] || p.source}</Link> : WHAT[p.source] || p.source}
+                    {p.ref && ` ${p.ref}`}
+                    {p.name && <div className="sub">{p.name}</div>}
+                  </td>
+                  <td className={`n ${p.direction === 'out' ? 'bad' : ''}`}>{p.mode === 'cash' ? signed(p) : ''}</td>
+                  <td className={`n ${p.direction === 'out' ? 'bad' : ''}`}>
+                    {p.mode !== 'cash' && (
+                      <>
+                        {signed(p)}
+                        <div className="sub">{MODE_NAME[p.mode] || p.mode}</div>
+                      </>
+                    )}
+                  </td>
                 </tr>
-              )
-            }
-          >
-            {d.entries.map(p => (
-              <tr key={p.id}>
-                <td>{time(p.at)}</td>
-                <td>
-                  {p.link ? <Link to={p.link}>{WHAT[p.source] || p.source}</Link> : WHAT[p.source] || p.source}
-                  {p.ref && ` ${p.ref}`}
-                  {p.name && <div className="sub">{p.name}</div>}
-                </td>
-                <td className={`n ${p.direction === 'out' ? 'bad' : ''}`}>{p.mode === 'cash' ? signed(p) : ''}</td>
-                <td className={`n ${p.direction === 'out' ? 'bad' : ''}`}>
-                  {p.mode !== 'cash' && (
-                    <>
-                      {signed(p)}
-                      <div className="sub">{MODE_NAME[p.mode] || p.mode}</div>
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </Table>
-        </section>
+              ))}
+            </Table>
+          </section>
+          <section className="card">
+            <div className="dhead">
+              <h2>Sabse zaroori udhaar</h2>
+              <Link to="/udhaar">Poori list →</Link>
+            </div>
+            <Table cls="xl" cols={['Grahak', 'Baaki', 'Din']} num={[1, 2]} empty="Kisi ka udhaar baaki nahi">
+              {d.topUdhaar.map(u => (
+                <tr key={u.id}>
+                  <td>
+                    <Link to={`/udhaar/${u.id}`}>{u.name}</Link>
+                    <div className="sub">
+                      {u.mobile} {u.overdue && <span className="tag bad">Overdue</span>}
+                    </div>
+                  </td>
+                  <td className="n">₹{M(u.balance)}</td>
+                  <td className="n">{u.oldestDays ?? ''}</td>
+                </tr>
+              ))}
+            </Table>
+          </section>
+          <section className="card">
+            <div className="dhead">
+              <h2>Haal ke bill</h2>
+              <Link to="/bills">Sab bill →</Link>
+            </div>
+            <Table cls="xl" cols={['Number', 'Grahak', 'Total', '']} num={[2]} empty="Abhi koi bill nahi">
+              {d.recent.map(b => (
+                <tr key={b.id}>
+                  <td>
+                    <Link to={`/bills/${b.id}`}>{b.number}</Link>
+                  </td>
+                  <td>{b.customer_name || 'Cash'}</td>
+                  <td className="n">₹{M(b.total)}</td>
+                  <td>
+                    {b.kind === 'quotation' && <span className="tag">quotation</span>}
+                    {b.status !== 'active' && <span className="tag">{b.status}</span>}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </section>
+        </div>
 
         <div className="dside">
           <section className="card">
@@ -237,6 +281,12 @@ export default function Dashboard() {
               </Link>
             </div>
           </section>
+
+          <Link className="card dquote" to="/quotations?state=open">
+            <span>Khuli quotation</span>
+            <b>{d.openQuotes}</b>
+            <small>{d.openQuotes ? 'Grahak ka jawab baaki · dekho →' : 'Koi quotation khuli nahi'}</small>
+          </Link>
 
           {d.rates.length > 0 && (
             <section className="card">

@@ -2570,6 +2570,10 @@ table.lines .fixchk input,
 .kharcha h2 {
   margin-bottom: 10px;
 }
+.kharcha p {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
 .kharcha .row {
   margin-top: 12px;
   align-items: center;

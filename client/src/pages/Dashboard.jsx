@@ -94,25 +94,10 @@ export default function Dashboard() {
               <Link className="btn" to="/new/purchase">
                 Purana gold kharid
               </Link>
-              {isToday && (
-                <button className="btn" aria-expanded={kh} onClick={() => setKh(!kh)}>
-                  Kharcha likho
-                </button>
-              )}
             </>
           )}
         </div>
       </div>
-
-      {kh && isToday && (
-        <Kharcha
-          onClose={() => setKh(false)}
-          onDone={() => {
-            setKh(false);
-            reload();
-          }}
-        />
-      )}
 
       <section className="galla" aria-label="Galla">
         <div className="galla-main">
@@ -339,6 +324,25 @@ export default function Dashboard() {
             </section>
           )}
 
+          {canWrite &&
+            isToday &&
+            (kh ? (
+              <Kharcha
+                onClose={() => setKh(false)}
+                onDone={() => {
+                  setKh(false);
+                  reload();
+                }}
+              />
+            ) : (
+              <section className="card kharcha">
+                <h2>Dukaan ka kharcha</h2>
+                <p className="muted">Chai, majdoori, bijli bill... jo paisa dukaan se gaya, yahan likho.</p>
+                <button className="btn" onClick={() => setKh(true)}>
+                  Kharcha likho
+                </button>
+              </section>
+            ))}
           {canWrite && <DinBand day={day} g={g} onDone={reload} />}
         </div>
       </div>
@@ -365,10 +369,10 @@ function Kharcha({ onClose, onDone }) {
   return (
     <form className="card kharcha" onSubmit={save}>
       <h2>Kharcha likho</h2>
-      <div className="grid g3">
+      <div className="grid">
         <div>
           <label htmlFor="kh-amount">Kitna (₹)</label>
-          <input id="kh-amount" name="amount" inputMode="decimal" required autoComplete="off" />
+          <input id="kh-amount" name="amount" inputMode="decimal" required autoComplete="off" autoFocus />
         </div>
         <div>
           <label htmlFor="kh-mode">Kaise diya</label>
